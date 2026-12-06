@@ -29,7 +29,7 @@
   const byId = (id) => S.reels.find((r) => r.id === id);
   const me = () => S.user.pseudo;
   const AVG = ['#962744,#5e1528', '#e27590,#962744', '#d6b685,#8a4b3b', '#8b4a7e,#3e1d3e', '#c2566f,#4a1a2c', '#b98552,#6e2b3a'];
-  const av = (p, cls = '') => `<span class="av ${cls}" style="background:linear-gradient(135deg,${AVG[hash(p) % AVG.length]})">${esc(String(p)[0] || '?')}</span>`;
+  const av = (p, cls = '') => `<span class="av ${cls}" style="background:linear-gradient(135deg,${AVG[hash(p) % AVG.length]})"><span class="avl">${esc(String(p)[0] || '?')}</span></span>`;
 
   /* ——— Icônes ——— */
   const sv = (d, x = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${x}>${d}</svg>`;
@@ -131,7 +131,7 @@
 
   /* ——— Cloche : dernières idées + état des notifications ——— */
   const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8.5 3 8.5H3S6 15 6 8Z"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg>';
-  const bellItems = () => [...S.reels].filter((r) => visible(r) && r.createdAt > (S.user.bellClearedAt || 0)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 15);
+  const bellItems = () => [...S.reels].filter((r) => visible(r) && r.createdAt > (S.user.bellClearedAt || 0) && !(S.user.bellHidden || []).includes(r.id)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 15);
   function bell() {
     const n = bellItems().filter((r) => S.newIds.has(r.id)).length;
     return `<button class="bell" data-a="bell" aria-label="Notifications${n ? ` (${n} nouvelles)` : ''}">${BELL}${n ? `<span class="bd">${n > 9 ? '9+' : n}</span>` : !S.push.on && S.push.supported && S.push.configured ? '<span class="bd dot"></span>' : ''}</button>`;
@@ -143,9 +143,9 @@
       : P.iosNeedsHome ? '<div class="bstat">Pour recevoir les notifications sur iPhone : Safari → Partager → « Sur l’écran d’accueil », puis ouvre le site depuis l’icône.</div>'
       : P.perm === 'denied' ? '<div class="bstat">Notifications bloquées : autorise-les dans les réglages du téléphone.</div>'
       : P.supported && P.configured ? '<button class="bstat go" data-a="pushon">🔔 Activer les notifications sur ce téléphone</button>' : '';
-    return `<div class="bpanel" role="dialog" aria-label="Notifications"><div class="bhead"><b>Notifications</b>${recent.length ? '<button class="bclear" data-a="bellclear">Tout effacer</button>' : ''}<button data-a="bellclose" aria-label="Fermer">✕</button></div>${status}
+    return `<div class="bpanel" role="dialog" aria-label="Notifications"><div class="bhead"><b>Notifications</b><button class="bx" data-a="bellclose" aria-label="Fermer">✕</button></div>${recent.length ? `<div class="bbar"><span>${recent.length} notification${recent.length > 1 ? 's' : ''}</span><button class="bclear" data-a="bellclear">Tout effacer</button></div>` : ''}${status}
       ${recent.length ? recent.map((r) => { const isNew = S.newIds.has(r.id); const who = r.proposers.map((p) => p.pseudo); const cat = CATS[r.category];
-        return `<button class="bitem ${isNew ? 'new' : ''}" data-a="bellopen" data-id="${r.id}">${av(who[0], 'sm')}<span><b>${esc(listFr(who))}</b> ${who.length > 1 ? 'ont proposé' : 'a proposé'} ${r.music ? `<i>${escd(r.music)}</i>` : r.author ? `une vidéo de ${escd(r.author)}` : 'une vidéo'}${cat ? ` · ${cat[0]}` : ''}<small>${ago(r.createdAt)}${isNew ? ' · <em>Nouveau</em>' : ''}</small></span></button>`; }).join('')
+        return `<div class="brow ${isNew ? 'new' : ''}"><button class="bitem" data-a="bellopen" data-id="${r.id}">${av(who[0], 'sm')}<span><b>${esc(listFr(who))}</b> ${who.length > 1 ? 'ont proposé' : 'a proposé'} ${r.music ? `<i>${escd(r.music)}</i>` : r.author ? `une vidéo de ${escd(r.author)}` : 'une vidéo'}${cat ? ` · ${cat[0]}` : ''}<small>${ago(r.createdAt)}${isNew ? ' · <em>Nouveau</em>' : ''}</small></span></button><button class="bdel" data-a="bellhide" data-id="${r.id}" aria-label="Supprimer cette notification">✕</button></div>`; }).join('')
         : '<div class="bempty">✨ Aucune notification.<br>Tu seras prévenu·e dès qu’une idée arrive.</div>'}
     </div>`;
   }
@@ -274,9 +274,19 @@
         <button class="vl" data-a="expand" data-v="${key}" aria-expanded="${open}"><span class="e">${e}</span>${l}${I.chev}</button>
         <button class="vb yes ${v === 1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === 1 ? 0 : 1}" aria-label="J’aime ${l}">${I.up}<b>${y.length}</b></button>
         <button class="vb no ${v === -1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === -1 ? 0 : -1}" aria-label="Pas fan ${l}">${I.down}<b>${n.length}</b></button>
-        ${open ? `<div class="vdet">${y.map((p) => `<span class="y">👍 ${esc(p)}</span>`).join('')}${n.map((p) => `<span class="n">👎 ${esc(p)}</span>`).join('')}${waiting.length ? `<span class="w">⏳ ${esc(waiting.join(', '))}</span>` : ''}${!y.length && !n.length ? '' : ''}</div>` : ''}
+        ${open ? `<div class="vdet">${y.length ? `<div class="vl2 y"><span>👍</span><p>${esc(listFr(y))}</p></div>` : ''}${n.length ? `<div class="vl2 n"><span>👎</span><p>${esc(listFr(n))}</p></div>` : ''}${waiting.length ? `<div class="vl2 w"><span>⏳</span><p>${esc(listFr(waiting))}</p></div>` : ''}</div>` : ''}
       </div>`;
     }).join('');
+  }
+  const HEART = (on) => on ? '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.5s-8-4.9-9.7-9.8C1 6.9 3.4 3.5 7 3.5c2.1 0 3.6 1.1 5 3 1.4-1.9 2.9-3 5-3 3.6 0 6 3.4 4.7 7.2C20 15.6 12 20.5 12 20.5Z"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20.5s-8-4.9-9.7-9.8C1 6.9 3.4 3.5 7 3.5c2.1 0 3.6 1.1 5 3 1.4-1.9 2.9-3 5-3 3.6 0 6 3.4 4.7 7.2C20 15.6 12 20.5 12 20.5Z"/></svg>';
+  function commentLine(r, c, compact) {
+    const likes = c.likes || [], mine = likes.includes(me());
+    const canDel = !compact && c.id && (c.pseudo === me() || S.user.admin);
+    return `<div class="cm ${compact ? 'compact' : ''} ${c.note ? 'note' : ''}">${av(c.pseudo, 'sm')}<div class="b">
+      <div class="h"><b>${esc(c.pseudo)}</b><small>${ago(c.at)}</small>${canDel ? `<button class="cdel" data-a="delcom" data-v="${c.id}">Supprimer</button>` : ''}</div>
+      <p>${escd(c.text)}</p></div>
+      ${c.id && !c.note ? `<button class="clike ${mine ? 'on' : ''}" data-a="likecom" data-id="${r.id}" data-v="${c.id}" aria-label="${mine ? 'Je n’aime plus' : 'J’aime'} ce commentaire" title="${esc(likes.join(', '))}">${HEART(mine)}${likes.length ? `<span>${likes.length}</span>` : ''}</button>` : ''}
+    </div>`;
   }
   function card(r) {
     const todo = !ratedAll(r) && r.status !== 'rejected';
@@ -296,7 +306,11 @@
       ${musicLine(r)}
       <div class="ctags">${cat ? `<span class="type">${cat[0]} ${cat[1]}</span>` : (isMine(r) || S.user.admin) ? `<button class="type none" data-a="open" data-id="${r.id}">👉 Choisir le type</button>` : '<span class="type none">Type à préciser</span>'}${props.length > 1 ? `<span class="pill multi">${I.users} Proposée ${props.length}×</span>` : ''}</div>
       <div class="votes">${voteRows(r)}</div>
-      <button class="cfoot" data-a="open" data-id="${r.id}">${I.bubble}${cms.length ? `<span><b>${cms.length}</b> · ${esc(last.pseudo)} : ${escd(last.text)}</span>` : '<span>Commenter</span>'}<em>${todo ? '<i class="dot"></i>' : ''}Détails ›</em></button>
+      <div class="ccoms">
+        <button class="cch" data-a="open" data-id="${r.id}" data-anchor="comments">${I.bubble}<b>${cms.length ? `${cms.length} commentaire${cms.length > 1 ? 's' : ''}` : 'Commenter'}</b><em>${todo ? '<i class="dot"></i>' : ''}Détails ›</em></button>
+        ${cms.slice(-2).map((c) => commentLine(r, c, true)).join('')}
+        ${cms.length > 2 ? `<button class="cmore" data-a="open" data-id="${r.id}" data-anchor="comments">Voir les ${cms.length} commentaires</button>` : ''}
+      </div>
     </article>`;
   }
   function viewList() {
@@ -370,7 +384,7 @@
         </section>
 
         <section class="blk"><h2>Commentaires <small>${cms.length}</small></h2>
-          <div class="cms">${[...notes, ...cms].map((c) => `<div class="cm ${c.note ? 'note' : ''}">${av(c.pseudo, 'sm')}<div class="b"><div class="h"><b>${esc(c.pseudo)}</b><small>${ago(c.at)}</small>${c.id && (c.pseudo === me() || S.user.admin) ? `<button data-a="delcom" data-v="${c.id}">Supprimer</button>` : ''}</div><p>${esc(c.text)}</p></div></div>`).join('') || '<div class="cnone">Aucun commentaire. Lance la discussion !</div>'}</div>
+          <div class="cms">${[...notes, ...cms].map((c) => commentLine(r, c, false)).join('') || '<div class="cnone">Aucun commentaire. Lance la discussion !</div>'}</div>
           <form class="cform" data-form="comment"><input type="text" name="text" placeholder="Écrire un commentaire…" autocomplete="off" enterkeyhint="send" maxlength="500"><button aria-label="Envoyer" disabled>${I.send}</button></form>
           <div class="quick">${['🔥 Validé !', '😍 J’adore', '🤔 Trop dur ?', '👌 Pour l’entrée', '🎶 Bonne musique'].map((q) => `<button data-a="quick" data-v="${esc(q)}">${q}</button>`).join('')}</div>
         </section>
@@ -536,6 +550,13 @@
           await api('/api/seen', { method: 'POST', data: { clearAll: true } });
           return toast('Notifications effacées');
         }
+        case 'bellhide': {
+          const id = el.dataset.id; S.user.bellHidden = [...(S.user.bellHidden || []), id]; S.newIds.delete(id);
+          const row = el.closest('.brow'); row?.classList.add('gone');
+          setTimeout(() => { const w = document.querySelector('.bwrap'); if (w) w.innerHTML = bellPanel(); keepY(render); }, 220);
+          api('/api/seen', { method: 'POST', data: { hide: id } }).catch(() => {});
+          return;
+        }
         case 'bellopen': document.querySelector('.bwrap')?.remove(); return go('idea', el.dataset.id);
         case 'pushon': document.querySelector('.bwrap')?.remove(); return pushEnable();
         case 'pushoff': return pushDisable();
@@ -551,7 +572,7 @@
         }
         case 'cat': S.cat = v; return keepY(render);
         case 'sort': S.sort = S.sort === 'top' ? 'recent' : 'top'; return keepY(render);
-        case 'open': go('idea', el.dataset.id); if (el.dataset.edit) { S.editMusic = true; render(); document.querySelector('[data-form=music] input')?.focus(); } return;
+        case 'open': go('idea', el.dataset.id); if (el.dataset.anchor) requestAnimationFrame(() => document.querySelector('.cms')?.closest('.blk')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); if (el.dataset.edit) { S.editMusic = true; render(); document.querySelector('[data-form=music] input')?.focus(); } return;
         case 'expand': S.open.has(v) ? S.open.delete(v) : S.open.add(v); haptic(); return keepY(render);
         case 'add': return go('add');
         case 'me': go('me'); if (S.user.admin) api('/api/debug').then((d) => { S.fails = d.fails; if (S.view === 'me') keepY(render); }).catch(() => {}); return;
@@ -572,6 +593,13 @@
         }
         case 'pickcat': { const f = el.closest('form'); const cur = f.category.value === v ? '' : v; f.category.value = cur; f.querySelectorAll('[data-a=pickcat]').forEach((b) => b.classList.toggle('on', b.dataset.v === cur)); haptic(); return; }
         case 'quick': { const i = document.querySelector('[data-form=comment] input'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); return; }
+        case 'likecom': {
+          const rr = byId(el.dataset.id); const c = rr?.comments?.find((x) => x.id === v); if (!c) return;
+          haptic(); const L = new Set(c.likes || []); L.has(me()) ? L.delete(me()) : L.add(me()); c.likes = [...L]; keepY(render);
+          document.querySelector(`[data-a=likecom][data-v="${v}"]`)?.classList.add('pop');
+          try { const res = await api('/api/comments', { method: 'POST', data: { action: 'like', id: rr.id, cid: v } }); rr.comments = res.comments; } catch (err) { L.has(me()) ? L.delete(me()) : L.add(me()); c.likes = [...L]; keepY(render); throw err; }
+          return;
+        }
         case 'delcom': { r.comments = r.comments.filter((c) => c.id !== v); keepY(render); await api('/api/comments', { method: 'POST', data: { action: 'delete', id: r.id, cid: v } }); return; }
         case 'status': { haptic(); r.status = v; r.statusAt = Date.now(); keepY(render); await api('/api/admin', { method: 'POST', data: { action: 'status', id: r.id, status: v } }); return toast(v === 'validated' ? '⭐️ Idée retenue' : v === 'rejected' ? 'Idée écartée' : 'Remise en attente'); }
         case 'delete':
