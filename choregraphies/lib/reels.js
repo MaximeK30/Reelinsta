@@ -29,11 +29,12 @@ export async function deleteReel(id) {
 
 function tally(votes, pseudo) {
   const K = ['music', 'dance', 'vibe'];
-  const t = { dance: { up: [], down: [] }, music: { up: [], down: [] }, vibe: { up: [], down: [] }, mine: { dance: 0, music: 0, vibe: 0 }, voters: [] };
+  const t = { dance: { up: [], mid: [], down: [] }, music: { up: [], mid: [], down: [] }, vibe: { up: [], mid: [], down: [] }, mine: { dance: 0, music: 0, vibe: 0 }, voters: [] };
   for (const [p, v] of Object.entries(votes || {})) {
     for (const k of K) {
       if (v?.[k] === 1) t[k].up.push(p);
       if (v?.[k] === -1) t[k].down.push(p);
+      if (v?.[k] === 2) t[k].mid.push(p);
     }
     if (K.some((k) => v?.[k])) t.voters.push(p);
     if (p === pseudo) t.mine = { dance: v?.dance || 0, music: v?.music || 0, vibe: v?.vibe || 0 };

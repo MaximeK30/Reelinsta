@@ -35,6 +35,7 @@
   const sv = (d, x = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${x}>${d}</svg>`;
   const I = {
     up: sv('<path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3Zm0 0 4-8a3 3 0 0 1 3 3v4h5.3a2 2 0 0 1 2 2.3l-1.4 8.4a2 2 0 0 1-2 1.7H7"/>'),
+    mid: sv('<circle cx="12" cy="12" r="9"/><path d="M8.5 15h7"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.6"/>'),
     down: sv('<path d="M17 14V3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-3Zm0 0-4 8a3 3 0 0 1-3-3v-4H4.7a2 2 0 0 1-2-2.3l1.4-8.4a2 2 0 0 1 2-1.7H17"/>'),
     plus: sv('<path d="M12 5v14M5 12h14"/>', 'stroke-width="2.2"'),
     back: sv('<path d="m15 18-6-6 6-6"/>', 'stroke-width="2.2"'),
@@ -248,8 +249,8 @@
 
   /* ——— Liste ——— */
   function gauge(r, k, label) {
-    const y = r.votes[k].up.length, n = r.votes[k].down.length, t = y + n;
-    return `<div class="g"><span class="l">${label}</span><span class="track">${t ? `<span class="y" style="width:${(y / t) * 100}%"></span><span class="n" style="width:${(n / t) * 100}%"></span>` : ''}</span><span class="c ${t ? '' : 'empty'}">${t ? `<b>${y}</b> 👍 ${n} 👎` : 'pas d’avis'}</span></div>`;
+    const y = r.votes[k].up.length, m = (r.votes[k].mid || []).length, n = r.votes[k].down.length, t = y + m + n;
+    return `<div class="g"><span class="l">${label}</span><span class="track">${t ? `<span class="y" style="width:${(y / t) * 100}%"></span><span class="m" style="width:${(m / t) * 100}%"></span><span class="n" style="width:${(n / t) * 100}%"></span>` : ''}</span><span class="c ${t ? '' : 'empty'}">${t ? `<b>${y}</b> 👍 ${m} 😐 ${n} 👎` : 'pas d’avis'}</span></div>`;
   }
   const domain = (r) => ({ instagram: 'instagram.com', tiktok: 'tiktok.com', youtube: 'youtube.com' }[r.platform] || '');
   const pvTitle = (r) => r.author ? `${escd(r.author)}${r.platform === 'instagram' ? ' sur Instagram' : ''}` : `Reel ${esc(plat(r))}`;
@@ -267,14 +268,15 @@
   }
   function voteRows(r) {
     return CRIT.map(([k, e, l]) => {
-      const v = r.votes.mine[k], y = r.votes[k].up, n = r.votes[k].down;
+      const v = r.votes.mine[k], y = r.votes[k].up, m = r.votes[k].mid || [], n = r.votes[k].down;
       const key = `${r.id}:${k}`, open = S.open.has(key);
-      const waiting = S.members.filter((m) => !y.includes(m) && !n.includes(m));
+      const waiting = S.members.filter((x) => !y.includes(x) && !m.includes(x) && !n.includes(x));
       return `<div class="vrow ${open ? 'open' : ''}">
         <button class="vl" data-a="expand" data-v="${key}" aria-expanded="${open}"><span class="e">${e}</span>${l}${I.chev}</button>
         <button class="vb yes ${v === 1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === 1 ? 0 : 1}" aria-label="J’aime ${l}">${I.up}<b>${y.length}</b></button>
+        <button class="vb mid ${v === 2 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === 2 ? 0 : 2}" aria-label="Sans plus ${l}">${I.mid}<b>${m.length}</b></button>
         <button class="vb no ${v === -1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === -1 ? 0 : -1}" aria-label="Pas fan ${l}">${I.down}<b>${n.length}</b></button>
-        ${open ? `<div class="vdet">${[['y', 'J’aime', y], ['n', 'Pas fan', n], ['w', 'Pas encore voté', waiting]].filter(([, , L]) => L.length).map(([c, t, L]) => `<div class="vg ${c}"><div class="vgt">${t}<b>${L.length}</b></div><div class="vgl">${L.map((p) => `<span class="vp">${av(p, 'xs')}${esc(p)}</span>`).join('')}</div></div>`).join('') || '<div class="vg w"><div class="vgt">Personne n’a encore voté</div></div>'}</div>` : ''}
+        ${open ? `<div class="vdet">${[['y', 'J’aime', y], ['m', 'Sans plus', m], ['n', 'Pas fan', n], ['w', 'Pas encore voté', waiting]].filter(([, , L]) => L.length).map(([c, t, L]) => `<div class="vg ${c}"><div class="vgt">${t}<b>${L.length}</b></div><div class="vgl">${L.map((p) => `<span class="vp">${av(p, 'xs')}${esc(p)}</span>`).join('')}</div></div>`).join('') || '<div class="vg w"><div class="vgt">Personne n’a encore voté</div></div>'}</div>` : ''}
       </div>`;
     }).join('');
   }
@@ -370,12 +372,13 @@
         <section class="blk"><h2>Ton avis</h2>
           <div class="rate">${CRIT.map(([k, e, , L]) => { const v = r.votes.mine[k]; return `<div class="rrow"><div class="rl"><span class="e">${e}</span>${L}${v ? '' : '<small>à noter</small>'}</div><div class="yn">
             <button class="yes ${v === 1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === 1 ? 0 : 1}">${I.up}J’aime</button>
+            <button class="mid ${v === 2 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === 2 ? 0 : 2}">${I.mid}Bof</button>
             <button class="no ${v === -1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === -1 ? 0 : -1}">${I.down}Pas fan</button></div></div>`; }).join('')}</div>
         </section>
 
         <section class="blk"><h2>L’avis du groupe <small>${r.votes.voters.length}/${S.members.length}</small></h2>
-          <div class="grp">${CRIT.map(([k, e, , L]) => { const y = r.votes[k].up, n = r.votes[k].down, t = y.length + n.length; return `<div class="gr"><div class="gh"><span class="e">${e}</span>${L}<span class="c">${t ? `${y.length} 👍 · ${n.length} 👎` : 'pas encore d’avis'}</span></div>
-            ${t ? `<div class="track"><span class="y" style="width:${(y.length / t) * 100}%"></span><span class="n" style="width:${(n.length / t) * 100}%"></span></div><div class="who">${y.map((p) => `<span class="y">👍 ${esc(p)}</span>`).join('')}${n.map((p) => `<span class="n">👎 ${esc(p)}</span>`).join('')}</div>` : ''}</div>`; }).join('')}</div>
+          <div class="grp">${CRIT.map(([k, e, , L]) => { const y = r.votes[k].up, m = r.votes[k].mid || [], n = r.votes[k].down, t = y.length + m.length + n.length; return `<div class="gr"><div class="gh"><span class="e">${e}</span>${L}<span class="c">${t ? `${y.length} 👍 · ${m.length} 😐 · ${n.length} 👎` : 'pas encore d’avis'}</span></div>
+            ${t ? `<div class="track"><span class="y" style="width:${(y.length / t) * 100}%"></span><span class="m" style="width:${(m.length / t) * 100}%"></span><span class="n" style="width:${(n.length / t) * 100}%"></span></div><div class="who">${y.map((p) => `<span class="y">👍 ${esc(p)}</span>`).join('')}${m.map((p) => `<span class="m">😐 ${esc(p)}</span>`).join('')}${n.map((p) => `<span class="n">👎 ${esc(p)}</span>`).join('')}</div>` : ''}</div>`; }).join('')}</div>
           ${notRated.length ? `<div class="waiting">Pas encore donné son avis : ${esc(notRated.join(', '))}</div>` : '<div class="waiting">Tout le monde a donné son avis ✓</div>'}
         </section>
 
@@ -518,8 +521,9 @@
   /* ——— Actions ——— */
   function applyVote(r, k, val) {
     const p = me(), t = r.votes[k];
-    t.up = t.up.filter((x) => x !== p); t.down = t.down.filter((x) => x !== p);
-    if (val === 1) t.up.push(p); if (val === -1) t.down.push(p);
+    t.mid = t.mid || [];
+    t.up = t.up.filter((x) => x !== p); t.mid = t.mid.filter((x) => x !== p); t.down = t.down.filter((x) => x !== p);
+    if (val === 1) t.up.push(p); if (val === 2) t.mid.push(p); if (val === -1) t.down.push(p);
     r.votes.mine[k] = val;
     r.votes.voters = r.votes.voters.filter((x) => x !== p); if (CRIT.some(([c]) => r.votes.mine[c])) r.votes.voters.push(p);
     r.votes.score = CRIT.reduce((s, [c]) => s + r.votes[c].up.length - r.votes[c].down.length, 0);

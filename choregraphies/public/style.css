@@ -466,3 +466,13 @@ code{font:13px ui-monospace,Menlo,monospace;color:var(--blush)}
 .clike.pop svg{animation:pop .4s var(--spring)}
 .cmore{display:block;padding:4px 0 8px 40px;font-size:13.5px;color:var(--muted)}
 .card .cfoot{display:none}
+/* ——— Vote « sans plus » (3 niveaux) ——— */
+.vrow{grid-template-columns:minmax(0,1fr) 60px 60px 60px;gap:5px}
+.vb{gap:5px}
+.vb.mid.on{background:rgba(212,170,120,.16);border-color:rgba(212,170,120,.55);color:#e8c9a0}
+.yn{grid-template-columns:1fr 1fr 1fr}
+.yn button{font-size:14.5px;gap:6px}
+.yn .mid.on{background:rgba(212,170,120,.16);border-color:rgba(212,170,120,.55);color:#e8c9a0}
+.g .track .m,.gr .track .m{background:rgba(212,170,120,.55)}
+.gr .who .m{background:rgba(212,170,120,.13);color:#e8c9a0}
+.vg.m .vgt{color:#d9b98f} .vg.m .vgt b{background:rgba(212,170,120,.16);color:#e8c9a0}
