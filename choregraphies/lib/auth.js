@@ -78,4 +78,4 @@ export async function requireAdmin(req) {
   return u;
 }
 
-export const publicUser = (u) => ({ pseudo: u.pseudo, admin: isAdmin(u), token: u.token, demo: db.isDemo });
+export const publicUser = (u) => ({ pseudo: u.pseudo, admin: isAdmin(u), token: u.token, demo: db.isDemo, bellClearedAt: u.bellClearedAt || 0 });

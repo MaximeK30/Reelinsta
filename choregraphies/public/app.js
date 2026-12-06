@@ -131,21 +131,22 @@
 
   /* ——— Cloche : dernières idées + état des notifications ——— */
   const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8.5 3 8.5H3S6 15 6 8Z"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg>';
+  const bellItems = () => [...S.reels].filter((r) => visible(r) && r.createdAt > (S.user.bellClearedAt || 0)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 15);
   function bell() {
-    const n = S.reels.filter((r) => S.newIds.has(r.id) && visible(r)).length;
+    const n = bellItems().filter((r) => S.newIds.has(r.id)).length;
     return `<button class="bell" data-a="bell" aria-label="Notifications${n ? ` (${n} nouvelles)` : ''}">${BELL}${n ? `<span class="bd">${n > 9 ? '9+' : n}</span>` : !S.push.on && S.push.supported && S.push.configured ? '<span class="bd dot"></span>' : ''}</button>`;
   }
   function bellPanel() {
     const P = S.push;
-    const recent = [...S.reels].filter(visible).sort((a, b) => b.createdAt - a.createdAt).slice(0, 15);
+    const recent = bellItems();
     const status = MOCK ? '' : P.on ? '<div class="bstat ok">🔔 Notifications activées sur ce téléphone</div>'
       : P.iosNeedsHome ? '<div class="bstat">Pour recevoir les notifications sur iPhone : Safari → Partager → « Sur l’écran d’accueil », puis ouvre le site depuis l’icône.</div>'
       : P.perm === 'denied' ? '<div class="bstat">Notifications bloquées : autorise-les dans les réglages du téléphone.</div>'
       : P.supported && P.configured ? '<button class="bstat go" data-a="pushon">🔔 Activer les notifications sur ce téléphone</button>' : '';
-    return `<div class="bpanel" role="dialog" aria-label="Notifications"><div class="bhead"><b>Notifications</b><button data-a="bellclose" aria-label="Fermer">✕</button></div>${status}
+    return `<div class="bpanel" role="dialog" aria-label="Notifications"><div class="bhead"><b>Notifications</b>${recent.length ? '<button class="bclear" data-a="bellclear">Tout effacer</button>' : ''}<button data-a="bellclose" aria-label="Fermer">✕</button></div>${status}
       ${recent.length ? recent.map((r) => { const isNew = S.newIds.has(r.id); const who = r.proposers.map((p) => p.pseudo); const cat = CATS[r.category];
         return `<button class="bitem ${isNew ? 'new' : ''}" data-a="bellopen" data-id="${r.id}">${av(who[0], 'sm')}<span><b>${esc(listFr(who))}</b> ${who.length > 1 ? 'ont proposé' : 'a proposé'} ${r.music ? `<i>${escd(r.music)}</i>` : r.author ? `une vidéo de ${escd(r.author)}` : 'une vidéo'}${cat ? ` · ${cat[0]}` : ''}<small>${ago(r.createdAt)}${isNew ? ' · <em>Nouveau</em>' : ''}</small></span></button>`; }).join('')
-        : '<div class="bempty">Rien pour l’instant.</div>'}
+        : '<div class="bempty">✨ Aucune notification.<br>Tu seras prévenu·e dès qu’une idée arrive.</div>'}
     </div>`;
   }
 
@@ -523,6 +524,18 @@
         case 'share': try { await navigator.share({ text: v }); } catch { try { await navigator.clipboard.writeText(v); toast('Lien copié ✓'); } catch {} } return;
         case 'bell': { const open = !document.querySelector('.bpanel'); document.querySelector('.bwrap')?.remove(); if (open) { const w = document.createElement('div'); w.className = 'bwrap'; w.dataset.a = 'bellclose'; w.innerHTML = bellPanel(); document.body.appendChild(w); } return; }
         case 'bellclose': if (e.target === el || el.tagName === 'BUTTON') document.querySelector('.bwrap')?.remove(); return;
+        case 'bellclear': {
+          if (!el.dataset.confirm) { el.dataset.confirm = '1'; el.textContent = 'Confirmer ?'; return; }
+          S.user.bellClearedAt = Date.now();
+          S.reels.forEach((r) => { r.seen = true; }); S.newIds.clear(); S.onlyNew = false;
+          const w = document.querySelector('.bwrap'); if (w) w.innerHTML = bellPanel();
+          keepY(render);
+          // efface aussi les notifications affichées sur le téléphone
+          try { const reg = await navigator.serviceWorker?.ready; (await reg?.getNotifications?.() || []).forEach((n) => n.close()); } catch {}
+          try { navigator.clearAppBadge?.(); } catch {}
+          await api('/api/seen', { method: 'POST', data: { clearAll: true } });
+          return toast('Notifications effacées');
+        }
         case 'bellopen': document.querySelector('.bwrap')?.remove(); return go('idea', el.dataset.id);
         case 'pushon': document.querySelector('.bwrap')?.remove(); return pushEnable();
         case 'pushoff': return pushDisable();

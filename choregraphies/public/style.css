@@ -416,3 +416,6 @@ code{font:13px ui-monospace,Menlo,monospace;color:var(--blush)}
 .bempty{padding:20px;text-align:center;color:var(--muted);font-size:14px}
 .top .t b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:clamp(18px,5.4vw,24px)}
 .top .t small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bhead b{flex:1}
+.bclear{height:32px;padding:0 12px;border-radius:16px;background:var(--card2);font-size:13px;color:var(--soft);margin-right:2px}
+.bclear[data-confirm]{background:var(--rose);color:#fff}
