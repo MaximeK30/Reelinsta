@@ -82,6 +82,8 @@ api/            fonctions serverless Vercel
   reels.js      liste + correction de la musique
   vote.js       likes danse / musique
   comments.js   commentaires (ajout, suppression par l’auteur ou l’admin)
+  push.js       notifications push (abonnement, test)
+  debug.js      derniers partages refusés (admin, visibles dans le profil)
   seen.js       idées déjà vues par chaque membre (badge « Nouveau »)
   thumb.js      aperçu du reel, mis en cache dans la base (les liens Instagram expirent)
   admin.js      valider / refuser / fusionner / supprimer
@@ -106,3 +108,33 @@ scripts/dev-server.mjs   serveur local qui imite Vercel
 - Toutes les clés Redis sont préfixées par `choreo:`, donc la même base peut servir au site mariage sans collision.
 - Il suffit de recopier `api/` et `lib/`, puis d’intégrer `public/app.js` dans une page du site, ou de garder la page telle quelle sous `/chores`.
 - Si le site mariage a déjà ses comptes, remplace `currentUser()` dans `lib/auth.js` par sa propre authentification. Le reste ne change pas.
+
+## 8. Dépannage du Raccourci iPhone
+- Si la notification dit « Lien non reconnu. Reçu : « … » », le texte entre guillemets est exactement ce que le téléphone a envoyé.
+- **Si c’est la légende du reel au lieu d’un lien** : ouvre le Raccourci, touche le bloc du haut « Recevoir **Texte et URL** » et ne garde que **URL**.
+- **Si c’est « rien »** : vérifie que le champ `text` du corps JSON contient bien la variable **Entrée du raccourci**.
+- L’admin voit les 5 derniers partages refusés en bas de son **Profil**.
+
+## 9. TikTok et YouTube Shorts
+- Liens acceptés : `tiktok.com/@compte/video/…`, liens courts `vm.tiktok.com/…` et `tiktok.com/t/…`, `youtube.com/shorts/…`, `youtu.be/…`, `youtube.com/watch?v=…`.
+- Le Raccourci iPhone marche aussi depuis TikTok et YouTube : **Partager** → **Plus** (ou « Autres options ») → ton Raccourci.
+- Aperçu, nom du compte et légende sont récupérés automatiquement (sans clé d’API).
+
+## 10. Notifications push
+À chaque **nouvelle vidéo**, tout le groupe reçoit une notification (sauf la personne qui l’a ajoutée). Un doublon n’envoie rien.
+
+**Mise en place (une seule fois)**
+1. Clés : `npx web-push generate-vapid-keys`. Tu peux aussi **réutiliser les clés du site mariage**.
+2. Vercel → Settings → Environment Variables : `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:ton.email@…`), puis **Redeploy**.
+3. Ne change plus les clés ensuite, sinon chacun devra réactiver les notifications.
+
+**Côté membres**
+- Tout le monde est abonné par défaut, sans bouton : la demande du téléphone s’ouvre toute seule au **premier toucher** dans l’appli, il suffit de toucher **Autoriser** (le téléphone l’exige une fois, aucun site ne peut s’en passer).
+- **iPhone (iOS 16.4+)** : ça marche uniquement depuis l’icône de l’écran d’accueil (Safari → Partager → « Sur l’écran d’accueil »), pas dans un onglet Safari.
+- Toucher la notification ouvre directement l’idée.
+- Profil → Notifications : état, « Envoyer un test », « Désactiver ».
+
+## 11. Connexion et mot de passe oublié
+- La connexion dure **1 an et se prolonge à chaque visite** : personne n’a à se reconnecter, même après un déploiement (tant que `SESSION_SECRET` ne change pas).
+- iPhone : l’icône de l’écran d’accueil a sa propre mémoire, il faut s’y connecter une fois.
+- **Mot de passe oublié ?** sur l’écran de connexion → l’admin reçoit une notification → Profil → Le groupe → touche le nom → **Envoyer le lien…** (valable 48 h, une seule fois). La personne choisit un nouveau mot de passe et est connectée directement.

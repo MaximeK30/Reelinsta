@@ -50,3 +50,7 @@ export async function hgetall(key) {
   if (redis) return (await redis.hgetall(P + key)) || {};
   return Object.fromEntries([...(mem.hashes.get(key) || new Map())].map(([k, v]) => [k, clone(v)]));
 }
+export async function hdel(key, field) {
+  if (redis) return redis.hdel(P + key, field);
+  mem.hashes.get(key)?.delete(field);
+}

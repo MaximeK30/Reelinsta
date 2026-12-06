@@ -10,7 +10,7 @@
   const S = {
     user: null, members: [], reels: [], demo: false, authTab: 'login',
     view: 'list', id: null, editMusic: false, listY: 0,
-    tab: store.get('choreo_tab3', 'todo'), cat: 'all', sort: 'recent', open: new Set(), newIds: new Set(), onlyNew: false,
+    tab: store.get('choreo_tab3', 'todo'), cat: 'all', sort: 'recent', open: new Set(), newIds: new Set(), onlyNew: false, push: { supported: false, configured: false, perm: 'default', on: false, hide: store.get('choreo_push_hide', 0) },
   };
 
   /* ——— Utilitaires ——— */
@@ -65,10 +65,19 @@
     clearTimeout(toastT); toastT = setTimeout(() => d.classList.remove('show'), 2800);
   }
   async function load() {
+    const q = new URLSearchParams(location.search);
+    if (q.get('reset')) { S.resetCode = q.get('reset'); S.authTab = 'reset'; history.replaceState({ view: 'list' }, '', location.pathname); S.user = null; return renderAuth(); }
     const m = await api('/api/auth');
     S.user = m.user; S.members = m.members || []; S.demo = m.demo;
     if (S.user) { S.reels = (await api('/api/reels')).reels; await flushPending(); computeNew(true); }
     render();
+    if (S.user) {
+      pushInit();
+      const qs = new URLSearchParams(location.search);
+      if (qs.get('admin') === 'reset' && S.user.admin && qs.get('pseudo')) { history.replaceState({ view: 'list' }, '', location.pathname); go('me'); resetLink(qs.get('pseudo')); }
+      const id = qs.get('idea');
+      if (id) { history.replaceState({ view: 'list' }, '', location.pathname); if (byId(id)) go('idea', id); }
+    }
   }
   // « Nouveau » = jamais affiché à cet utilisateur. Le badge reste pendant toute la visite.
   function computeNew(reset) {
@@ -114,6 +123,71 @@
   }
   window.addEventListener('popstate', (e) => { const st = e.state || { view: 'list' }; if (S.user) go(st.view || 'list', st.id, { push: false }); });
   history.replaceState({ view: 'list' }, '');
+
+  async function resetLink(pseudo) {
+    try { const r = await api('/api/admin', { method: 'POST', data: { action: 'resetlink', pseudo } }); S.resetFor = r; if (S.view === 'me') keepY(render); }
+    catch (e) { toast(e.message); }
+  }
+
+  /* ——— Notifications push ——— */
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent);
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+  const b64 = (s) => { const p = '='.repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+  async function pushInit() {
+    const P = S.push;
+    P.supported = !MOCK && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    P.iosNeedsHome = !MOCK && isIOS && !standalone;
+    if (!P.supported) return;
+    try {
+      const info = await api('/api/push'); P.configured = info.configured; P.key = info.publicKey;
+      P.perm = Notification.permission;
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      // Autorisation déjà donnée : on (ré)abonne ce téléphone sans rien demander
+      if (P.configured && P.perm === 'granted' && !sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(P.key) });
+      if (sub && P.configured) await api('/api/push', { method: 'POST', data: { action: 'subscribe', sub: sub.toJSON() } });
+      P.on = !!sub && P.perm === 'granted';
+    } catch (e) { console.warn('push', e); }
+    render();
+  }
+  async function pushEnable() {
+    const P = S.push;
+    try {
+      const perm = await Notification.requestPermission(); P.perm = perm;
+      if (perm === 'denied') { toast('Notifications refusées. Tu peux les réactiver dans les réglages du téléphone.'); return render(); }
+      if (perm !== 'granted') return render(); // fenêtre fermée sans choisir : on redemandera à la prochaine visite
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(P.key) });
+      await api('/api/push', { method: 'POST', data: { action: 'subscribe', sub: sub.toJSON() } });
+      P.on = true; render();
+      await api('/api/push', { method: 'POST', data: { action: 'test' } });
+      toast('🔔 Notifications activées');
+    } catch (e) { toast('Impossible d’activer : ' + e.message); }
+  }
+  async function pushDisable() {
+    try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push', { method: 'POST', data: { action: 'unsubscribe', endpoint: sub.endpoint } }); await sub.unsubscribe(); } } catch {}
+    S.push.on = false; render(); toast('Notifications désactivées sur ce téléphone');
+  }
+  // Le téléphone exige un geste de l'utilisateur : on demande l'autorisation au tout premier toucher dans l'appli.
+  let asked = false;
+  document.addEventListener('click', () => {
+    const P = S.push;
+    if (asked || !S.user || !P.supported || !P.configured || P.on || P.iosNeedsHome || Notification.permission !== 'default') return;
+    asked = true; pushEnable();
+  }, true);
+  function pushBanner() {
+    const P = S.push;
+    if (!P.iosNeedsHome) return ''; // ailleurs : demande automatique au premier toucher
+    if (P.on || Date.now() - P.hide < 3 * 86400000) return '';
+    if (P.iosNeedsHome) return `<div class="pushbar"><span>🔔</span><p><b>Reçois une notification à chaque nouvelle idée</b>Sur iPhone : Partager → « Sur l’écran d’accueil », puis ouvre le site depuis l’icône.</p><button data-a="pushhide" aria-label="Plus tard">✕</button></div>`;
+    if (!P.supported || !P.configured || P.perm === 'denied') return '';
+    return `<div class="pushbar"><span>🔔</span><p><b>Sois prévenu·e des nouvelles idées</b>Une notification dès qu’une vidéo est ajoutée.</p><button class="go" data-a="pushon">Activer</button><button data-a="pushhide" aria-label="Plus tard">✕</button></div>`;
+  }
+  // Clic sur une notification : ouvrir l'idée concernée
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'open') openFromUrl(e.data.url); });
+  function openFromUrl(url) {
+    try { const id = new URL(url, location.href).searchParams.get('idea'); if (id && S.user) { refresh().then(() => { if (byId(id)) go('idea', id); }); } } catch {}
+  }
 
   /* ——— Marquer comme « vu » ——— */
   const toMark = new Set(); let markT = null;
@@ -216,6 +290,7 @@
       <div class="top">${MONO()}<div class="t"><small>${esc(CONFIG.names[0])} & ${esc(CONFIG.names[1])}</small><b>Nos idées de danses</b></div><button data-a="me" aria-label="Mon profil">${av(me())}</button></div>
       ${S.demo ? '<div class="banner">Mode démo : aucune base connectée, rien n’est conservé.</div>' : ''}
       <div class="count"><div class="d"><span data-cd="d">${c.d}</span><small>jours</small></div><div class="x">avant le 21 août 2027 💍<span data-cd="hms"></span></div></div>
+      ${pushBanner()}
       ${(() => { const nn = base.filter((r) => S.newIds.has(r.id)).length; if (!nn) return ''; return S.onlyNew
         ? `<button class="newbar on" data-a="onlynew">✨ <span><b>${nn} nouveauté${nn > 1 ? 's' : ''}</b> affichée${nn > 1 ? 's' : ''}</span><em>Tout afficher</em></button>`
         : `<button class="newbar" data-a="onlynew">✨ <span><b>${nn} nouvelle${nn > 1 ? 's' : ''} idée${nn > 1 ? 's' : ''}</b> depuis ta dernière visite</span><em>Voir</em></button>`; })()}
@@ -286,8 +361,8 @@
   function viewAdd() {
     return `<div class="nav"><button class="back" data-a="back">${I.back}Idées</button><div class="ttl">Nouvelle idée</div></div>
       <div class="page"><form data-form="add">
-        <p class="sub" style="color:var(--muted);margin:4px 0 0">Le plus simple : dans Instagram, touche <b style="color:var(--text);font-weight:500">Partager</b> puis <b style="color:var(--text);font-weight:500">Chores</b>. Sinon, colle le lien ici.</p>
-        <div class="field"><label for="a-u">Lien du reel</label><div class="pastebox"><input id="a-u" type="url" name="url" placeholder="https://www.instagram.com/reel/…" inputmode="url" autocapitalize="none" autocorrect="off" required>${navigator.clipboard?.readText ? '<button type="button" data-a="paste">Coller</button>' : ''}</div></div>
+        <p class="sub" style="color:var(--muted);margin:4px 0 0">Le plus simple : dans Instagram, TikTok ou YouTube, touche <b style="color:var(--text);font-weight:500">Partager</b> puis ton Raccourci. Sinon, colle le lien ici.</p>
+        <div class="field"><label for="a-u">Lien de la vidéo (Instagram, TikTok ou YouTube)</label><div class="pastebox"><input id="a-u" type="url" name="url" placeholder="Colle le lien ici" inputmode="url" autocapitalize="none" autocorrect="off" required>${navigator.clipboard?.readText ? '<button type="button" data-a="paste">Coller</button>' : ''}</div></div>
         <div class="field"><label>Type de danse</label><div class="cats" style="margin-top:0">${Object.entries(CATS).map(([k, [e, l]]) => `<button type="button" class="cat" data-a="pickcat" data-v="${k}"><span class="e">${e}</span>${l}</button>`).join('')}</div><input type="hidden" name="category"></div>
         <div class="field"><label for="a-m">Musique <span style="color:var(--faint)">(facultatif)</span></label><input id="a-m" type="text" name="music" placeholder="Titre — Artiste" autocomplete="off"></div>
         <div class="field"><label for="a-n">Pourquoi cette idée ? <span style="color:var(--faint)">(facultatif)</span></label><input id="a-n" type="text" name="note" placeholder="Parfait pour l’entrée des mariés…" autocomplete="off"></div>
@@ -305,7 +380,21 @@
       <div class="page">
         <div class="me">${av(me(), 'lg')}<div><h1>@${esc(me())}</h1><p>${S.user.admin ? 'Admin du groupe' : 'Membre du groupe'}</p></div></div>
         <div class="stats"><div><b>${mine.length}</b><span>idées proposées</span></div><div><b>${rated}</b><span>idées notées</span></div><div><b>${mine.filter((r) => r.status === 'validated').length}</b><span>retenues</span></div></div>
-        <section class="blk"><h2>Le groupe <small>${S.members.length}</small></h2><div class="mem">${S.members.map((m) => `<span>${av(m, 'sm')}${esc(m)}</span>`).join('')}</div></section>
+        <section class="blk"><h2>Le groupe <small>${S.members.length}</small></h2>
+          ${S.user.admin ? '<p class="sub">Quelqu’un a oublié son mot de passe ? Touche son nom pour lui créer un lien.</p>' : ''}
+          <div class="mem">${S.members.map((m) => S.user.admin && m !== me() ? `<button class="m" data-a="resetlink" data-v="${esc(m)}">${av(m, 'sm')}${esc(m)}<i>🔑</i></button>` : `<span>${av(m, 'sm')}${esc(m)}</span>`).join('')}</div>
+          ${S.resetFor ? `<div class="resetbox"><b>Lien pour @${esc(S.resetFor.pseudo)}</b> (valable 48 h, une seule fois)<div class="copy"><span>${esc(S.resetFor.url)}</span><button data-a="copy" data-v="${esc(S.resetFor.url)}">Copier</button></div><button class="btn sm" data-a="share" data-v="${esc(`Voici ton lien pour choisir un nouveau mot de passe sur le site des danses : ${S.resetFor.url}`)}">Envoyer le lien…</button></div>` : ''}
+        </section>
+        <section class="blk"><h2>Notifications</h2>
+          ${(() => { const P = S.push;
+            if (MOCK) return '<p class="sub">Disponibles sur le vrai site.</p>';
+            if (P.iosNeedsHome) return '<p class="sub">Sur iPhone, ajoute d’abord le site à l’écran d’accueil (Safari → Partager → « Sur l’écran d’accueil »), puis ouvre-le depuis l’icône.</p>';
+            if (!P.supported) return '<p class="sub">Ce navigateur ne gère pas les notifications.</p>';
+            if (!P.configured) return '<p class="sub">Pas encore configurées sur le serveur (clés VAPID).</p>';
+            if (P.perm === 'denied') return '<p class="sub">Refusées sur ce téléphone : autorise-les dans les réglages du téléphone (Notifications), puis reviens ici.</p>';
+            return P.on ? `<p class="sub">✅ Activées sur ce téléphone : tu reçois une notification à chaque nouvelle vidéo.</p><div class="row2" style="grid-template-columns:1fr 1fr;margin-top:12px"><button class="btn ghost sm" data-a="pushtest">Envoyer un test</button><button class="btn ghost sm" data-a="pushoff">Désactiver</button></div>`
+              : `<p class="sub">Reçois une notification dès qu’une vidéo est ajoutée.</p><div class="row2" style="margin-top:12px"><button class="btn sm" data-a="pushon">🔔 Activer sur ce téléphone</button></div>`; })()}
+        </section>
         <section class="blk"><h2>Partager depuis Instagram</h2>
           <details><summary>📱 iPhone · Raccourci ${I.chev}</summary><ol>
             <li>App <b>Raccourcis</b> → <b>+</b>, ajoute <b>Obtenir le contenu de l’URL</b>, puis ⓘ → <b>Afficher dans la feuille de partage</b> (Texte et URL).</li>
@@ -320,26 +409,40 @@
             <li>Dans Safari : <b>Partager</b> → <b>Sur l’écran d’accueil</b>.</li>
             <li>Tire la liste vers le bas pour la rafraîchir.</li></ol></details>
         </section>
+        ${S.user.admin && S.fails?.length ? `<section class="blk"><h2>Partages refusés <small>${S.fails.length}</small></h2><p class="sub">Ce que les téléphones ont envoyé quand le lien n’a pas été reconnu.</p>
+          ${S.fails.slice(0, 5).map((f) => `<div class="fail"><div><b>${esc(f.pseudo)}</b> · ${ago(f.at)}</div><code>${esc(f.received || '(rien reçu)')}</code>${f.resolved ? `<small>après redirection : ${esc(f.resolved.slice(0, 160))}</small>` : ''}</div>`).join('')}</section>` : ''}
         <div class="row2" style="margin-top:30px"><button class="btn ghost" data-a="logout">Se déconnecter</button></div>
       </div>`;
   }
 
   /* ——— Connexion ——— */
   function renderAuth() {
-    const reg = S.authTab === 'register';
-    $app.innerHTML = `<section class="auth">${MONO()}
-      <h1>${esc(CONFIG.names[0])} <span class="amp">&amp;</span><br>${esc(CONFIG.names[1])}</h1>
-      <div class="sub">Nos idées de danses pour le mariage 💃🕺</div>
-      <span class="jd"><span data-cd="j">J-…</span>&nbsp;·&nbsp;21 août 2027</span>
-      ${S.demo ? '<div class="banner" style="margin:14px 0 0">Mode démo : aucune base connectée.</div>' : ''}
-      <form data-form="auth">
+    const t = S.authTab, reg = t === 'register';
+    let form;
+    if (t === 'reset') form = `<form data-form="reset"><p class="sub" style="text-align:center;margin:0 0 4px">Choisis ton nouveau mot de passe.</p>
+        <div class="field"><input type="password" name="password" placeholder="Nouveau mot de passe" aria-label="Nouveau mot de passe" autocomplete="new-password" required minlength="4"></div>
+        <div class="err" id="err"></div><button class="btn">Enregistrer et me connecter</button></form>`;
+    else if (t === 'forgot') form = S.forgotSent
+      ? `<div class="okbox">🔑 C’est noté ! Maxime a reçu une notification : il va t’envoyer un lien pour choisir un nouveau mot de passe.</div>`
+      : `<form data-form="forgot"><p class="sub" style="text-align:center;margin:0 0 4px">Indique ton pseudo : Maxime recevra une notification et t’enverra un lien pour changer ton mot de passe.</p>
+        <div class="field"><input type="text" name="pseudo" placeholder="Pseudo Instagram" aria-label="Pseudo Instagram" autocapitalize="none" autocorrect="off" autocomplete="username" required></div>
+        <div class="err" id="err"></div><button class="btn">Prévenir Maxime</button></form>`;
+    else form = `<form data-form="auth">
         <div class="field"><input type="text" name="pseudo" placeholder="Pseudo Instagram" aria-label="Pseudo Instagram" autocapitalize="none" autocorrect="off" autocomplete="username" required></div>
         <div class="field"><input type="password" name="password" placeholder="Mot de passe" aria-label="Mot de passe" autocomplete="${reg ? 'new-password' : 'current-password'}" required></div>
         ${reg ? `<div class="field"><input type="text" name="invite" placeholder="Code d’invitation" aria-label="Code d’invitation" autocapitalize="none" autocorrect="off"></div>` : ''}
         <div class="err" id="err"></div>
         <button class="btn">${reg ? 'Créer mon compte' : 'Se connecter'}</button>
-      </form>
-      <div class="switch">${reg ? 'Déjà un compte ?' : 'Pas encore de compte ?'}<button data-a="authtab" data-v="${reg ? 'login' : 'register'}">${reg ? 'Se connecter' : 'Créer un compte'}</button></div>
+        ${reg ? '' : '<button type="button" class="forgot" data-a="authtab" data-v="forgot">Mot de passe oublié ?</button>'}
+      </form>`;
+    const sw = t === 'reset' ? '' : t === 'forgot' ? '<div class="switch"><button data-a="authtab" data-v="login">← Retour à la connexion</button></div>'
+      : `<div class="switch">${reg ? 'Déjà un compte ?' : 'Pas encore de compte ?'}<button data-a="authtab" data-v="${reg ? 'login' : 'register'}">${reg ? 'Se connecter' : 'Créer un compte'}</button></div>`;
+    $app.innerHTML = `<section class="auth">${MONO()}
+      <h1>${esc(CONFIG.names[0])} <span class="amp">&amp;</span><br>${esc(CONFIG.names[1])}</h1>
+      <div class="sub">Nos idées de danses pour le mariage 💃🕺</div>
+      <span class="jd"><span data-cd="j">J-…</span>&nbsp;·&nbsp;21 août 2027</span>
+      ${S.demo ? '<div class="banner" style="margin:14px 0 0">Mode démo : aucune base connectée.</div>' : ''}
+      ${form}${sw}
     </section>`;
     tick();
   }
@@ -391,7 +494,13 @@
     const r = S.id ? byId(S.id) : null;
     try {
       switch (a) {
-        case 'authtab': S.authTab = v; return renderAuth();
+        case 'authtab': S.authTab = v; S.forgotSent = false; return renderAuth();
+        case 'resetlink': return resetLink(v);
+        case 'share': try { await navigator.share({ text: v }); } catch { try { await navigator.clipboard.writeText(v); toast('Lien copié ✓'); } catch {} } return;
+        case 'pushon': return pushEnable();
+        case 'pushoff': return pushDisable();
+        case 'pushtest': { const r = await api('/api/push', { method: 'POST', data: { action: 'test' } }); return toast(r.sent ? 'Test envoyé 🔔' : 'Aucun téléphone abonné'); }
+        case 'pushhide': S.push.hide = Date.now(); store.set('choreo_push_hide', S.push.hide); return keepY(render);
         case 'onlynew': S.onlyNew = !S.onlyNew; window.scrollTo(0, 0); return render();
         case 'tab': {
           S.onlyNew = false; S.tab = v; store.set('choreo_tab3', v); keepY(render);
@@ -405,7 +514,7 @@
         case 'open': go('idea', el.dataset.id); if (el.dataset.edit) { S.editMusic = true; render(); document.querySelector('[data-form=music] input')?.focus(); } return;
         case 'expand': S.open.has(v) ? S.open.delete(v) : S.open.add(v); haptic(); return keepY(render);
         case 'add': return go('add');
-        case 'me': return go('me');
+        case 'me': go('me'); if (S.user.admin) api('/api/debug').then((d) => { S.fails = d.fails; if (S.view === 'me') keepY(render); }).catch(() => {}); return;
         case 'back': return history.length > 1 && history.state?.view !== 'list' ? history.back() : go('list', null, { push: false });
         case 'editmusic': S.editMusic = true; keepY(render); document.querySelector('[data-form=music] input')?.focus(); return;
         case 'vote': {
@@ -451,6 +560,8 @@
     const btn = f.querySelector('button:not([type=button])'); if (btn) btn.disabled = true;
     const r = S.id ? byId(S.id) : null;
     try {
+      if (f.dataset.form === 'forgot') { await api('/api/auth?action=forgot', { method: 'POST', data: d }); S.forgotSent = true; return renderAuth(); }
+      if (f.dataset.form === 'reset') { const res = await api('/api/auth?action=reset', { method: 'POST', data: { code: S.resetCode, password: d.password } }); S.user = res.user; S.authTab = 'login'; toast('Mot de passe changé ✓'); await load(); return; }
       if (f.dataset.form === 'auth') { const res = await api(`/api/auth?action=${S.authTab}`, { method: 'POST', data: d }); S.user = res.user; await load(); window.scrollTo(0, 0); return; }
       if (f.dataset.form === 'add') {
         const res = await api('/api/submit', { method: 'POST', data: { text: d.url, music: d.music, note: d.note, category: d.category || undefined } });

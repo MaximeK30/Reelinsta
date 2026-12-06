@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { HttpError, body } from './http.js';
 
 const SECRET = process.env.SESSION_SECRET || 'dev-secret-a-changer';
-const MAX_AGE = 60 * 60 * 24 * 180; // 6 mois
+const MAX_AGE = 60 * 60 * 24 * 365; // 1 an, prolongé à chaque visite
 
 export const normPseudo = (p) => String(p || '').trim().replace(/^@/, '').toLowerCase();
 export const validPseudo = (p) => /^[a-z0-9._]{1,30}$/.test(p);
@@ -57,13 +57,14 @@ export const isAdmin = (user) => !!user && (user.role === 'admin' || adminList()
 // Session (cookie) OU jeton personnel (Raccourci iPhone : en-tête x-token ou champ token).
 export async function currentUser(req) {
   let pseudo = readSession(parseCookies(req).session);
+  const via = pseudo ? 'cookie' : 'token';
   if (!pseudo) {
     const tok = req.headers['x-token'] || body(req).token || req.query?.token;
     if (tok) pseudo = await db.get(`token:${tok}`);
   }
   if (!pseudo) return null;
   const user = await db.get(`user:${pseudo}`);
-  return user ? { ...user, admin: isAdmin(user) } : null;
+  return user ? { ...user, admin: isAdmin(user), via } : null;
 }
 
 export async function requireUser(req) {

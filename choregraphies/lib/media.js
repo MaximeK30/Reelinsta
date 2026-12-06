@@ -3,24 +3,91 @@
 // Renvoie { id, platform, code, url } ou null. L'id sert de clé anti-doublon :
 // deux partages du même reel (même avec ?igsh=… différents) donnent le même id.
 export function parseLink(input) {
-  const s = String(input || '');
-  let m = s.match(/instagram\.com\/(?:[\w.]+\/)?(?:reel|reels|p|tv)\/([A-Za-z0-9_-]{5,})/i);
+  const s = safeDecode(String(input || ''));
+  // /reel/CODE, /reels/CODE, /p/CODE, /tv/CODE, /pseudo/reel/CODE — mais pas les liens /share/… (jeton, pas le code)
+  let m = s.match(/instagram\.com\/(?!share\/)(?:[\w.]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,})/i);
   if (m) return { id: `ig_${m[1]}`, platform: 'instagram', code: m[1], url: `https://www.instagram.com/reel/${m[1]}/` };
-  m = s.match(/tiktok\.com\/@[\w.-]+\/video\/(\d+)/i);
-  if (m) return { id: `tt_${m[1]}`, platform: 'tiktok', code: m[1], url: `https://www.tiktok.com/video/${m[1]}` };
-  m = s.match(/(?:youtube\.com\/(?:shorts\/|watch\?v=)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+  // redirection vers la page de connexion : …/accounts/login/?next=/reel/CODE/
+  m = s.match(/instagram\.com\/[^\s]*[?&]next=\/(?:[\w.]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,})/i);
+  if (m) return { id: `ig_${m[1]}`, platform: 'instagram', code: m[1], url: `https://www.instagram.com/reel/${m[1]}/` };
+  // TikTok : on garde le @compte dans l'URL (nécessaire pour l'aperçu)
+  m = s.match(/tiktok\.com\/(@[\w.-]+)\/(?:video|photo)\/(\d{8,})/i);
+  if (m) return { id: `tt_${m[2]}`, platform: 'tiktok', code: m[2], url: `https://www.tiktok.com/${m[1]}/video/${m[2]}` };
+  m = s.match(/tiktok\.com\/(?:v|embed(?:\/v2)?|video)\/(\d{8,})/i);
+  if (m) return { id: `tt_${m[1]}`, platform: 'tiktok', code: m[1], url: `https://www.tiktok.com/@/video/${m[1]}` };
+  m = s.match(/(?:youtube\.com\/(?:shorts\/|live\/|watch\?(?:.*&)?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
   if (m) return { id: `yt_${m[1]}`, platform: 'youtube', code: m[1], url: `https://www.youtube.com/shorts/${m[1]}` };
+  // Dernier recours : lien de partage Instagram qu'on n'a pas pu résoudre → on garde l'idée quand même
+  m = s.match(/https?:\/\/(?:www\.)?instagram\.com\/share\/(?:(?:reel|p)\/)?([A-Za-z0-9_-]{5,})/i);
+  if (m) return { id: `igs_${m[1]}`, platform: 'instagram', code: null, url: m[0] };
+  // Lien court TikTok qu'on n'a pas pu résoudre → on garde l'idée quand même
+  m = s.match(/https?:\/\/(?:(?:vm|vt)\.tiktok\.com|(?:www\.)?tiktok\.com\/t)\/([A-Za-z0-9_-]{5,})\/?/i);
+  if (m) return { id: `tts_${m[1]}`, platform: 'tiktok', code: null, url: m[0] };
   return null;
 }
+const safeDecode = (s) => { try { return s + ' ' + decodeURIComponent(s); } catch { return s; } };
 
-// Lien court TikTok (vm.tiktok.com/xxx) : on suit la redirection pour obtenir l'id réel.
+// Liens courts / de partage (instagram.com/share/…, instagr.am, ig.me, vm.tiktok.com…) :
+// on suit les redirections pour retrouver le vrai lien du reel.
+const SHORT = /https?:\/\/(?:(?:www\.)?instagram\.com\/share\/[^\s"'<>]+|(?:www\.)?instagr\.am\/[^\s"'<>]+|ig\.me\/[^\s"'<>]+|(?:vm|vt)\.tiktok\.com\/[^\s"'<>]+|(?:www\.)?tiktok\.com\/t\/[^\s"'<>]+)/gi;
+const UA_PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+const UA_BOT = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
+// Cherche un lien de reel dans une page HTML (og:url, canonical, shortcode…)
+function linkFromHtml(html) {
+  const m = html.match(/<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']/i)
+    || html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i)
+    || html.match(/https?:\\?\/\\?\/(?:www\.)?instagram\.com\\?\/(?:[\w.]+\\?\/)?(?:reels?|p|tv)\\?\/[A-Za-z0-9_-]{5,}/i);
+  if (m) return (m[1] || m[0]).replace(/\\\//g, '/');
+  const sc = html.match(/"shortcode"\s*:\s*"([A-Za-z0-9_-]{5,})"/) || html.match(/"code"\s*:\s*"([A-Za-z0-9_-]{9,})"/);
+  return sc ? `https://www.instagram.com/reel/${sc[1]}/` : null;
+}
 export async function resolveShortLink(input) {
-  const m = String(input || '').match(/https?:\/\/(?:vm|vt)\.tiktok\.com\/[\w-]+\/?/i);
-  if (!m) return input;
-  try {
-    const r = await fetchT(m[0], { redirect: 'follow' }, 4000);
-    return r.url || input;
-  } catch { return input; }
+  const s = String(input || '');
+  const found = s.match(SHORT);
+  if (!found) return s;
+  const extra = [];
+  const ok = () => extra.some((u) => parseLink(u)?.code);
+  for (const start of found.slice(0, 2)) {
+    // 1) suivre les redirections une par une
+    for (const ua of [UA_PHONE, UA_BOT]) {
+      let url = start;
+      for (let hop = 0; hop < 5 && !ok(); hop++) {
+        try {
+          const r = await fetchT(url, { redirect: 'manual', headers: { 'User-Agent': ua, 'Accept-Language': 'fr-FR,fr;q=0.9' } }, 4000);
+          const loc = r.headers.get('location');
+          if (!loc) break;
+          url = new URL(loc, url).toString(); extra.push(url);
+        } catch { break; }
+      }
+      if (ok()) break;
+    }
+    // 2) lire la page (adresse finale + og:url / canonical)
+    if (!ok()) {
+      for (const ua of [UA_BOT, UA_PHONE]) {
+        try {
+          const r = await fetchT(start, { redirect: 'follow', headers: { 'User-Agent': ua, 'Accept-Language': 'fr-FR,fr;q=0.9' } }, 5000);
+          if (r.url) extra.push(r.url);
+          const found2 = linkFromHtml(await r.text());
+          if (found2) extra.push(found2);
+        } catch {}
+        if (ok()) break;
+      }
+    }
+  }
+  return [s, ...extra].join(' ');
+}
+
+// Transforme ce qu'envoie le Raccourci (texte, liste, dictionnaire…) en une chaîne.
+export function flattenInput(...vals) {
+  const out = [];
+  const walk = (v, d = 0) => {
+    if (v == null || d > 4) return;
+    if (typeof v === 'string' || typeof v === 'number') out.push(String(v));
+    else if (Array.isArray(v)) v.forEach((x) => walk(x, d + 1));
+    else if (typeof v === 'object') Object.values(v).forEach((x) => walk(x, d + 1));
+  };
+  vals.forEach((v) => walk(v));
+  return out.join(' ');
 }
 
 export function normMusic(s) {
@@ -103,18 +170,31 @@ export async function enrich(link) {
   }
 
   // 3) oEmbed publics TikTok / YouTube (sans clé)
-  if (link.platform === 'tiktok' || link.platform === 'youtube') {
+  if (link.platform === 'youtube') {
     try {
-      const api = link.platform === 'tiktok'
-        ? `https://www.tiktok.com/oembed?url=${encodeURIComponent(link.url)}`
-        : `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(link.url)}`;
-      const r = await fetchT(api);
+      const r = await fetchT(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${link.code}`)}`);
       if (r.ok) { const j = await r.json(); out.author ||= j.author_name; out.caption ||= j.title; out.thumbnail ||= j.thumbnail_url; }
     } catch {}
+    out.thumbnail ||= `https://i.ytimg.com/vi/${link.code}/hqdefault.jpg`;
+  }
+  if (link.platform === 'tiktok' && link.code) {
+    // TikTok veut le @compte dans l'URL : on essaie plusieurs variantes (anciennes idées enregistrées sans @compte)
+    const tries = [...new Set([link.url, `https://www.tiktok.com/@_/video/${link.code}`, `https://m.tiktok.com/v/${link.code}.html`, `https://www.tiktok.com/video/${link.code}`])].filter((u) => !u.includes('/@/'));
+    for (const u of tries) {
+      try {
+        const r = await fetchT(`https://www.tiktok.com/oembed?url=${encodeURIComponent(u)}`, {}, 4000);
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (!j.thumbnail_url && !j.author_name) continue;
+        out.author ||= j.author_name; out.caption ||= j.title; out.thumbnail ||= j.thumbnail_url;
+        if (j.author_unique_id) out.canonical = { id: `tt_${link.code}`, platform: 'tiktok', code: link.code, url: `https://www.tiktok.com/@${j.author_unique_id}/video/${link.code}` };
+        break;
+      } catch {}
+    }
   }
 
   // 4) Balises OpenGraph de la page publique (souvent bloqué par Instagram, d'où le "best effort")
-  if (!out.author && link.platform === 'instagram') {
+  if ((!out.author || !link.code) && (link.platform === 'instagram' || (link.platform === 'tiktok' && !link.code))) {
     try {
       const r = await fetchT(link.url, { headers: { 'User-Agent': 'facebookexternalhit/1.1', 'Accept-Language': 'fr-FR,fr;q=0.9' } }, 4000);
       if (r.ok) {
@@ -122,6 +202,8 @@ export async function enrich(link) {
         const title = meta(html, 'og:title');
         const desc = meta(html, 'og:description');
         out.thumbnail ||= meta(html, 'og:image');
+        const canon = parseLink(meta(html, 'og:url') || linkFromHtml(html) || '');
+        if (canon?.code) out.canonical = canon;
         const a = (title || desc || '').match(/^(.+?) (?:on|sur) Instagram/i) || (desc || '').match(/- ([\w.]+) (?:on|le) /);
         if (a) out.author = a[1].replace(/^@/, '');
         const cap = (title || '').match(/Instagram\s*:\s*["“](.*)["”]/s);
