@@ -56,7 +56,7 @@ export default route(['GET', 'POST'], async (req, res) => {
     if (process.env.INVITE_CODE && String(b.invite || '').trim() !== process.env.INVITE_CODE) throw new HttpError(403, 'Code d’invitation incorrect');
     if (await db.get(`user:${pseudo}`)) throw new HttpError(409, 'Ce pseudo a déjà un compte, connecte-toi');
     const first = (await db.smembers('users')).length === 0;
-    const user = { pseudo, pass: hashPassword(password), token: newToken(), role: first && !process.env.ADMIN_PSEUDOS ? 'admin' : 'member', createdAt: Date.now() };
+    const user = { pseudo, pass: hashPassword(password), token: newToken(), role: first && !process.env.ADMIN_PSEUDOS ? 'admin' : 'member', createdAt: Date.now(), bellClearedAt: Date.now() };
     await db.set(`user:${pseudo}`, user);
     await db.set(`token:${user.token}`, pseudo);
     await db.sadd('users', pseudo);

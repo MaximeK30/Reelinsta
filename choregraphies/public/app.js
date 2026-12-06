@@ -192,7 +192,7 @@
       let sub = await reg.pushManager.getSubscription();
       // Autorisation déjà donnée : on (ré)abonne ce téléphone sans rien demander
       if (P.configured && P.perm === 'granted' && !sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(P.key) });
-      if (sub && P.configured) await api('/api/push', { method: 'POST', data: { action: 'subscribe', sub: sub.toJSON() } });
+      if (sub && P.configured) { const rs = await api('/api/push', { method: 'POST', data: { action: 'subscribe', sub: sub.toJSON() } }); if (rs.bellClearedAt) S.user.bellClearedAt = rs.bellClearedAt; }
       P.on = !!sub && P.perm === 'granted';
     } catch (e) { console.warn('push', e); }
     render();
@@ -205,7 +205,8 @@
       if (perm !== 'granted') return render(); // fenêtre fermée sans choisir : on redemandera à la prochaine visite
       const reg = await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(P.key) });
-      await api('/api/push', { method: 'POST', data: { action: 'subscribe', sub: sub.toJSON() } });
+      const rs = await api('/api/push', { method: 'POST', data: { action: 'subscribe', sub: sub.toJSON() } });
+      if (rs.bellClearedAt) S.user.bellClearedAt = rs.bellClearedAt; // première activation : cloche vide
       P.on = true; render();
       await api('/api/push', { method: 'POST', data: { action: 'test' } });
       toast('🔔 Notifications activées');
@@ -262,11 +263,45 @@
     document.querySelectorAll('.card[data-id]').forEach((c) => { if (!byId(c.dataset.id)?.seen) io.observe(c); });
   }
 
+  /* Mise à jour « chirurgicale » du DOM : seuls les morceaux qui ont changé sont modifiés.
+     Les images ne se rechargent pas, les animations ne se rejouent pas → l'écran ne saute pas. */
+  function morph(from, to) {
+    if (from.nodeType !== to.nodeType || from.nodeName !== to.nodeName) { from.replaceWith(to.cloneNode(true)); return; }
+    if (from.nodeType === 3 || from.nodeType === 8) { if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue; return; }
+    if (from.nodeType !== 1) return;
+    if (from === document.activeElement && from.matches('input,textarea,select')) return; // ne touche pas à ce qu'on est en train de taper
+    for (const { name } of [...from.attributes]) if (!to.hasAttribute(name)) from.removeAttribute(name);
+    for (const { name, value } of [...to.attributes]) if (from.getAttribute(name) !== value) from.setAttribute(name, value);
+    const a = [...from.childNodes], b = [...to.childNodes];
+    // listes à clés (cartes, commentaires…) : on fait correspondre par data-id pour ne pas tout décaler quand une idée arrive en haut
+    const keyOf = (n) => n.nodeType === 1 && n.dataset.id && n.matches('.card') ? n.dataset.id : null;
+    if (b.some(keyOf)) {
+      const byKey = new Map(a.filter(keyOf).map((n) => [keyOf(n), n]));
+      b.forEach((nb, i) => {
+        const k = keyOf(nb); const cur = from.childNodes[i];
+        let src = k ? byKey.get(k) : (cur && !keyOf(cur) ? cur : null);
+        if (k) byKey.delete(k);
+        if (!src) { from.insertBefore(nb.cloneNode(true), cur || null); return; }
+        if (src !== cur) from.insertBefore(src, cur || null);
+        morph(src, nb);
+      });
+      byKey.forEach((n) => n.remove());
+      while (from.childNodes.length > b.length) from.lastChild.remove();
+      return;
+    }
+    b.forEach((nb, i) => { if (i < a.length) morph(a[i], nb); else from.appendChild(nb.cloneNode(true)); });
+    for (let i = a.length - 1; i >= b.length; i--) a[i].remove();
+  }
+  let lastView = '';
   function render() {
     if (!S.user) return renderAuth();
     const V = { list: viewList, idea: viewIdea, add: viewAdd, me: viewMe }[S.view] || viewList;
     if (S.view === 'idea' && !byId(S.id)) { S.view = 'list'; }
-    $app.innerHTML = (S.view === 'idea' && !byId(S.id)) ? viewList() : V();
+    const html = (S.view === 'idea' && !byId(S.id)) ? viewList() : V();
+    const vk = `${S.view}:${S.id || ''}`;
+    if (vk === lastView && $app.firstChild) { const t = $app.cloneNode(false); t.innerHTML = html; morph($app, t); }
+    else $app.innerHTML = html;
+    lastView = vk;
     tick();
     if (S.view === 'list') observeCards();
     if (S.view === 'idea') markSeen(S.id);
@@ -495,6 +530,7 @@
 
   /* ——— Connexion ——— */
   function renderAuth() {
+    lastView = '';
     const t = S.authTab, reg = t === 'register';
     let form;
     if (t === 'reset') form = `<form data-form="reset"><p class="sub" style="text-align:center;margin:0 0 4px">Choisis ton nouveau mot de passe.</p>
