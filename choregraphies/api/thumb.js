@@ -6,7 +6,7 @@ import { enrich, fetchImage } from '../lib/media.js';
 
 const MAX = 700 * 1024;       // taille max stockée
 const RETRY = 6 * 3600 * 1000; // ne réessaie pas plus d'une fois toutes les 6 h
-const V = 2;                   // version : un échec mémorisé par une version plus ancienne est réessayé
+const V = 3;                   // version : un échec mémorisé par une version plus ancienne est réessayé
 
 export default async function handler(req, res) {
   try {

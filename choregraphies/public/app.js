@@ -129,6 +129,26 @@
     catch (e) { toast(e.message); }
   }
 
+  /* ——— Cloche : dernières idées + état des notifications ——— */
+  const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8.5 3 8.5H3S6 15 6 8Z"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg>';
+  function bell() {
+    const n = S.reels.filter((r) => S.newIds.has(r.id) && visible(r)).length;
+    return `<button class="bell" data-a="bell" aria-label="Notifications${n ? ` (${n} nouvelles)` : ''}">${BELL}${n ? `<span class="bd">${n > 9 ? '9+' : n}</span>` : !S.push.on && S.push.supported && S.push.configured ? '<span class="bd dot"></span>' : ''}</button>`;
+  }
+  function bellPanel() {
+    const P = S.push;
+    const recent = [...S.reels].filter(visible).sort((a, b) => b.createdAt - a.createdAt).slice(0, 15);
+    const status = MOCK ? '' : P.on ? '<div class="bstat ok">🔔 Notifications activées sur ce téléphone</div>'
+      : P.iosNeedsHome ? '<div class="bstat">Pour recevoir les notifications sur iPhone : Safari → Partager → « Sur l’écran d’accueil », puis ouvre le site depuis l’icône.</div>'
+      : P.perm === 'denied' ? '<div class="bstat">Notifications bloquées : autorise-les dans les réglages du téléphone.</div>'
+      : P.supported && P.configured ? '<button class="bstat go" data-a="pushon">🔔 Activer les notifications sur ce téléphone</button>' : '';
+    return `<div class="bpanel" role="dialog" aria-label="Notifications"><div class="bhead"><b>Notifications</b><button data-a="bellclose" aria-label="Fermer">✕</button></div>${status}
+      ${recent.length ? recent.map((r) => { const isNew = S.newIds.has(r.id); const who = r.proposers.map((p) => p.pseudo); const cat = CATS[r.category];
+        return `<button class="bitem ${isNew ? 'new' : ''}" data-a="bellopen" data-id="${r.id}">${av(who[0], 'sm')}<span><b>${esc(listFr(who))}</b> ${who.length > 1 ? 'ont proposé' : 'a proposé'} ${r.music ? `<i>${escd(r.music)}</i>` : r.author ? `une vidéo de ${escd(r.author)}` : 'une vidéo'}${cat ? ` · ${cat[0]}` : ''}<small>${ago(r.createdAt)}${isNew ? ' · <em>Nouveau</em>' : ''}</small></span></button>`; }).join('')
+        : '<div class="bempty">Rien pour l’instant.</div>'}
+    </div>`;
+  }
+
   /* ——— Notifications push ——— */
   const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent);
   const standalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -186,7 +206,11 @@
   // Clic sur une notification : ouvrir l'idée concernée
   navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'open') openFromUrl(e.data.url); });
   function openFromUrl(url) {
-    try { const id = new URL(url, location.href).searchParams.get('idea'); if (id && S.user) { refresh().then(() => { if (byId(id)) go('idea', id); }); } } catch {}
+    try {
+      const id = new URL(url, location.href).searchParams.get('idea'); if (!id || !S.user) return;
+      const show = () => { if (byId(id)) go('idea', id); };
+      byId(id) ? show() : refresh().then(show);
+    } catch {}
   }
 
   /* ——— Marquer comme « vu » ——— */
@@ -287,7 +311,7 @@
     const c = cd();
     const empty = { todo: ['🎉', 'Tout est noté', 'Tu as donné ton avis sur toutes les idées.'], all: ['💡', 'Aucune idée pour l’instant', 'Partage un reel depuis Instagram ou touche « Ajouter ».'], mine: ['✨', 'Pas encore d’idée de ta part', 'Touche « Ajouter une idée ».'], others: ['👀', 'Rien des autres pour l’instant', 'Les idées proposées par le reste du groupe apparaîtront ici.'], kept: ['⭐️', 'Rien de retenu pour l’instant', S.user.admin ? 'Ouvre une idée et choisis « Retenue ».' : 'Maxime choisira les danses retenues.'] }[S.tab];
     return `
-      <div class="top">${MONO()}<div class="t"><small>${esc(CONFIG.names[0])} & ${esc(CONFIG.names[1])}</small><b>Nos idées de danses</b></div><button data-a="me" aria-label="Mon profil">${av(me())}</button></div>
+      <div class="top">${MONO()}<div class="t"><small>${esc(CONFIG.names[0])} & ${esc(CONFIG.names[1])}</small><b>Nos idées de danses</b></div>${bell()}<button data-a="me" aria-label="Mon profil">${av(me())}</button></div>
       ${S.demo ? '<div class="banner">Mode démo : aucune base connectée, rien n’est conservé.</div>' : ''}
       <div class="count"><div class="d"><span data-cd="d">${c.d}</span><small>jours</small></div><div class="x">avant le 21 août 2027 💍<span data-cd="hms"></span></div></div>
       ${pushBanner()}
@@ -497,7 +521,10 @@
         case 'authtab': S.authTab = v; S.forgotSent = false; return renderAuth();
         case 'resetlink': return resetLink(v);
         case 'share': try { await navigator.share({ text: v }); } catch { try { await navigator.clipboard.writeText(v); toast('Lien copié ✓'); } catch {} } return;
-        case 'pushon': return pushEnable();
+        case 'bell': { const open = !document.querySelector('.bpanel'); document.querySelector('.bwrap')?.remove(); if (open) { const w = document.createElement('div'); w.className = 'bwrap'; w.dataset.a = 'bellclose'; w.innerHTML = bellPanel(); document.body.appendChild(w); } return; }
+        case 'bellclose': if (e.target === el || el.tagName === 'BUTTON') document.querySelector('.bwrap')?.remove(); return;
+        case 'bellopen': document.querySelector('.bwrap')?.remove(); return go('idea', el.dataset.id);
+        case 'pushon': document.querySelector('.bwrap')?.remove(); return pushEnable();
         case 'pushoff': return pushDisable();
         case 'pushtest': { const r = await api('/api/push', { method: 'POST', data: { action: 'test' } }); return toast(r.sent ? 'Test envoyé 🔔' : 'Aucun téléphone abonné'); }
         case 'pushhide': S.push.hide = Date.now(); store.set('choreo_push_hide', S.push.hide); return keepY(render);

@@ -141,6 +141,41 @@ export async function fetchImage(url) {
   } catch { return null; }
 }
 
+// TikTok : extrait image, auteur et description de la page publique de la vidéo.
+const unesc = (x) => { try { return JSON.parse(`"${x}"`); } catch { return x; } };
+async function tiktokPage(link) {
+  const res = {};
+  const page = link.url.includes('/@/') ? `https://www.tiktok.com/@_/video/${link.code}` : link.url;
+  // 1) version « robot » (légère) : og:image + titre « … TikTok · Nom »
+  try {
+    const r = await fetchT(page, { headers: { 'User-Agent': UA_BOT, 'Accept-Language': 'fr-FR,fr;q=0.9' } }, 6000);
+    if (r.ok) {
+      const html = await r.text();
+      res.thumbnail = meta(html, 'og:image') || null;
+      const title = meta(html, 'og:title') || (html.match(/<title>([^<]*)<\/title>/i) || [])[1] || '';
+      const name = decodeEntities(title).split('TikTok ·')[1]?.trim() || decodeEntities(title).match(/^(.+?) on TikTok/i)?.[1];
+      if (name) res.author = name;
+      const d = meta(html, 'og:description') || meta(html, 'description');
+      if (d && !/^TikTok/.test(d)) res.caption = decodeEntities(d).slice(0, 200);
+    }
+  } catch {}
+  // 2) version « téléphone » (complète) : description, @compte et image si manquants
+  if (!res.caption || !res.thumbnail || !res.author) {
+    try {
+      const r = await fetchT(page, { headers: { 'User-Agent': UA_PHONE, 'Accept-Language': 'fr-FR,fr;q=0.9' } }, 7000);
+      if (r.ok) {
+        const html = await r.text();
+        const pick = (re) => { const m = html.match(re); return m ? unesc(m[1]) : null; };
+        res.caption ||= pick(/"desc":"((?:[^"\\]|\\.){1,400})"/)?.slice(0, 200) || null;
+        res.thumbnail ||= pick(/"(?:originCover|cover)":"(https?:(?:[^"\\]|\\.)+)"/);
+        res.author ||= pick(/"nickname":"((?:[^"\\]|\\.){1,80})"/);
+        res._unique = pick(/"uniqueId":"([\w.]{2,40})"/);
+      }
+    } catch {}
+  }
+  return res;
+}
+
 // Chaque source est optionnelle et échoue en silence : on garde ce qu'on obtient.
 export async function enrich(link) {
   const out = { author: null, caption: null, music: null, thumbnail: null };
@@ -178,19 +213,11 @@ export async function enrich(link) {
     out.thumbnail ||= `https://i.ytimg.com/vi/${link.code}/hqdefault.jpg`;
   }
   if (link.platform === 'tiktok' && link.code) {
-    // TikTok veut le @compte dans l'URL : on essaie plusieurs variantes (anciennes idées enregistrées sans @compte)
-    const tries = [...new Set([link.url, `https://www.tiktok.com/@_/video/${link.code}`, `https://m.tiktok.com/v/${link.code}.html`, `https://www.tiktok.com/video/${link.code}`])].filter((u) => !u.includes('/@/'));
-    for (const u of tries) {
-      try {
-        const r = await fetchT(`https://www.tiktok.com/oembed?url=${encodeURIComponent(u)}`, {}, 4000);
-        if (!r.ok) continue;
-        const j = await r.json();
-        if (!j.thumbnail_url && !j.author_name) continue;
-        out.author ||= j.author_name; out.caption ||= j.title; out.thumbnail ||= j.thumbnail_url;
-        if (j.author_unique_id) out.canonical = { id: `tt_${link.code}`, platform: 'tiktok', code: link.code, url: `https://www.tiktok.com/@${j.author_unique_id}/video/${link.code}` };
-        break;
-      } catch {}
-    }
+    // L'oEmbed TikTok ne renvoie plus que le lecteur (plus d'image ni d'auteur) :
+    // on lit la page TikTok elle-même (og:image, titre, description, @compte).
+    Object.assign(out, await tiktokPage(link));
+    if (out._unique) out.canonical = { id: `tt_${link.code}`, platform: 'tiktok', code: link.code, url: `https://www.tiktok.com/@${out._unique}/video/${link.code}` };
+    delete out._unique;
   }
 
   // 4) Balises OpenGraph de la page publique (souvent bloqué par Instagram, d'où le "best effort")
