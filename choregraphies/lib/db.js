@@ -54,3 +54,7 @@ export async function hdel(key, field) {
   if (redis) return redis.hdel(P + key, field);
   mem.hashes.get(key)?.delete(field);
 }
+export async function incr(key) {
+  if (redis) return redis.incr(P + key);
+  const v = (Number(mem.kv.get(key)) || 0) + 1; mem.kv.set(key, v); return v;
+}

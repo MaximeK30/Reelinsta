@@ -53,6 +53,10 @@
 
   /* ——— API ——— */
   async function api(path, { method = 'GET', data } = {}) {
+    if (method !== 'GET') { S.mut = (S.mut || 0) + 1; S.inflight = (S.inflight || 0) + 1; }
+    try { return await api0(path, method, data); } finally { if (method !== 'GET') { S.inflight--; S.mut++; } }
+  }
+  async function api0(path, method, data) {
     const r = await fetch(path, { method, credentials: 'same-origin', cache: 'no-store', headers: data ? { 'Content-Type': 'application/json' } : {}, body: data ? JSON.stringify(data) : undefined });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error(j.error || 'Erreur réseau'), { status: r.status });
@@ -70,7 +74,7 @@
     if (q.get('reset')) { S.resetCode = q.get('reset'); S.authTab = 'reset'; history.replaceState({ view: 'list' }, '', location.pathname); S.user = null; return renderAuth(); }
     const m = await api('/api/auth');
     S.user = m.user; S.members = m.members || []; S.demo = m.demo;
-    if (S.user) { S.reels = (await api('/api/reels')).reels; await flushPending(); computeNew(true); }
+    if (S.user) { const rl0 = await api('/api/reels'); S.reels = rl0.reels; S.rev = rl0.rev; await flushPending(); computeNew(true); }
     render();
     if (S.user) {
       pushInit();
@@ -89,12 +93,33 @@
   async function refresh() {
     if (!S.user) return load();
     const [rl, m] = await Promise.all([api('/api/reels'), api('/api/auth')]);
-    S.reels = rl.reels; S.members = m.members || S.members; computeNew(false); render();
+    S.reels = rl.reels; S.rev = rl.rev; S.members = m.members || S.members; computeNew(false); render();
   }
+  /* ——— Actualisation automatique : toutes les 5 s, on demande au serveur si quelque chose a changé ——— */
+  let busyPtr = () => false;
+  async function livePoll() {
+    if (!S.user || document.visibilityState !== 'visible' || S.inflight || S.polling) return;
+    S.polling = true; const mut0 = S.mut || 0;
+    try {
+      const rl = await api(`/api/reels?since=${S.rev ?? ''}`);
+      if (rl.same || !rl.reels) { S.rev = rl.rev; return; }
+      // pas pendant une action en cours, ni pendant que quelqu'un écrit ou tire pour rafraîchir
+      const typing = document.activeElement?.matches('input,textarea') && document.activeElement.value;
+      if (S.inflight || (S.mut || 0) !== mut0 || typing || S.touching || busyPtr()) return;
+      const known = new Set(S.members); const fresh = rl.reels.some((r) => r.proposers.some((p) => !known.has(p.pseudo)));
+      S.reels = rl.reels; S.rev = rl.rev; computeNew(false);
+      if (fresh) { try { S.members = (await api('/api/auth')).members || S.members; } catch {} }
+      if (S.view === 'list' || S.view === 'idea') keepY(render);
+      const w = document.querySelector('.bwrap'); if (w) w.innerHTML = bellPanel(); else document.querySelector('.bell')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: bell() }).firstElementChild);
+    } catch {} finally { S.polling = false; }
+  }
+  setInterval(livePoll, 5000);
+  window.addEventListener('touchstart', () => { S.touching = true; }, { passive: true, capture: true });
+  ['touchend', 'touchcancel'].forEach((t) => window.addEventListener(t, (e) => { if (!e.touches.length) setTimeout(() => { S.touching = false; }, 400); }, { passive: true, capture: true }));
   async function flushPending() {
     let p = null; try { p = localStorage.getItem('choreo_pending'); localStorage.removeItem('choreo_pending'); } catch {}
     if (!p) return;
-    try { const r = await api('/api/submit', { method: 'POST', data: { text: p } }); toast(r.message); S.reels = (await api('/api/reels')).reels; } catch (e) { toast(e.message); }
+    try { const r = await api('/api/submit', { method: 'POST', data: { text: p } }); toast(r.message); const rl1 = await api('/api/reels'); S.reels = rl1.reels; S.rev = rl1.rev; } catch (e) { toast(e.message); }
   }
 
   /* ——— Compte à rebours ——— */
@@ -266,6 +291,15 @@
   function musicLine(r) {
     return `<div class="mline ${r.music ? '' : 'none'}">${I.note}<span>${r.music ? escd(r.music) : 'Musique à préciser'}</span>${r.music ? '' : `<button data-a="open" data-id="${r.id}" data-edit="1">Ajouter</button>`}</div>`;
   }
+  const SUPER_MAX = 3;
+  const superUsed = () => S.reels.filter((x) => (x.superLikes || []).includes(me())).length;
+  function superRow(r) {
+    const L = r.superLikes || [], on = L.includes(me()), left = SUPER_MAX - superUsed();
+    return `<div class="slr ${L.length ? 'has' : ''}">
+      <button class="slb ${on ? 'on' : ''} ${!on && left <= 0 ? 'off' : ''}" data-a="superlike" data-id="${r.id}" aria-pressed="${on}">${I.star}<span>${on ? 'Super liké' : 'Super like'}</span></button>
+      ${L.length ? `<span class="slw"><span class="stack">${L.slice(0, 4).map((p) => av(p, 'xs')).join('')}</span><span class="slt">${esc(listFr(L))}</span></span>` : `<span class="sll">${left > 0 ? `${left} sur ${SUPER_MAX} à utiliser` : 'Tes 3 super likes sont utilisés'}</span>`}
+    </div>`;
+  }
   function voteRows(r) {
     return CRIT.map(([k, e, l]) => {
       const v = r.votes.mine[k], y = r.votes[k].up, m = r.votes[k].mid || [], n = r.votes[k].down;
@@ -307,6 +341,7 @@
       ${preview(r)}
       ${musicLine(r)}
       <div class="ctags">${cat ? `<span class="type">${cat[0]} ${cat[1]}</span>` : (isMine(r) || S.user.admin) ? `<button class="type none" data-a="open" data-id="${r.id}">👉 Choisir le type</button>` : '<span class="type none">Type à préciser</span>'}${props.length > 1 ? `<span class="pill multi">${I.users} Proposée ${props.length}×</span>` : ''}</div>
+      ${superRow(r)}
       <div class="votes">${voteRows(r)}</div>
       <div class="ccoms">
         <button class="cch" data-a="open" data-id="${r.id}" data-anchor="comments">${I.bubble}<b>${cms.length ? `${cms.length} commentaire${cms.length > 1 ? 's' : ''}` : 'Commenter'}</b><em>${todo ? '<i class="dot"></i>' : ''}Détails ›</em></button>
@@ -370,6 +405,7 @@
         </section>
 
         <section class="blk"><h2>Ton avis</h2>
+          ${superRow(r)}
           <div class="rate">${CRIT.map(([k, e, , L]) => { const v = r.votes.mine[k]; return `<div class="rrow"><div class="rl"><span class="e">${e}</span>${L}${v ? '' : '<small>à noter</small>'}</div><div class="yn">
             <button class="yes ${v === 1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === 1 ? 0 : 1}">${I.up}J’aime</button>
             <button class="mid ${v === 2 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === 2 ? 0 : 2}">${I.mid}Bof</button>
@@ -421,7 +457,7 @@
     return `<div class="nav"><button class="back" data-a="back">${I.back}Idées</button><div class="ttl">Profil</div></div>
       <div class="page">
         <div class="me">${av(me(), 'lg')}<div><h1>@${esc(me())}</h1><p>${S.user.admin ? 'Admin du groupe' : 'Membre du groupe'}</p></div></div>
-        <div class="stats"><div><b>${mine.length}</b><span>idées proposées</span></div><div><b>${rated}</b><span>idées notées</span></div><div><b>${mine.filter((r) => r.status === 'validated').length}</b><span>retenues</span></div></div>
+        <div class="stats"><div><b>${mine.length}</b><span>idées proposées</span></div><div><b>${rated}</b><span>idées notées</span></div><div><b>${superUsed()}/${SUPER_MAX}</b><span>super likes</span></div><div><b>${mine.filter((r) => r.status === 'validated').length}</b><span>retenues</span></div></div>
         <section class="blk"><h2>Le groupe <small>${S.members.length}</small></h2>
           ${S.user.admin ? '<p class="sub">Quelqu’un a oublié son mot de passe ? Touche son nom pour lui créer un lien.</p>' : ''}
           <div class="mem">${S.members.map((m) => S.user.admin && m !== me() ? `<button class="m" data-a="resetlink" data-v="${esc(m)}">${av(m, 'sm')}${esc(m)}<i>🔑</i></button>` : `<span>${av(m, 'sm')}${esc(m)}</span>`).join('')}</div>
@@ -494,6 +530,7 @@
   ptr.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#e27590" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v5h-5"/></svg>';
   document.body.appendChild(ptr);
   const PULL = 70; let py0 = null, pd = 0, busy = false;
+  busyPtr = () => busy;
   const setPtr = (d, anim) => { ptr.classList.toggle('anim', !!anim); ptr.style.transform = `translateY(${Math.min(d, 110) - 70}px)`; ptr.style.opacity = Math.min(1, d / PULL); ptr.firstChild.style.transform = `rotate(${d * 3}deg)`; };
   window.addEventListener('touchstart', (e) => { py0 = !busy && window.scrollY <= 0 && e.touches.length === 1 && !e.target.closest('input') ? e.touches[0].clientY : null; pd = 0; }, { passive: true });
   window.addEventListener('touchmove', (e) => {
@@ -526,7 +563,7 @@
     if (val === 1) t.up.push(p); if (val === 2) t.mid.push(p); if (val === -1) t.down.push(p);
     r.votes.mine[k] = val;
     r.votes.voters = r.votes.voters.filter((x) => x !== p); if (CRIT.some(([c]) => r.votes.mine[c])) r.votes.voters.push(p);
-    r.votes.score = CRIT.reduce((s, [c]) => s + r.votes[c].up.length - r.votes[c].down.length, 0);
+    r.votes.score = CRIT.reduce((s, [c]) => s + r.votes[c].up.length - r.votes[c].down.length, 0) + 2 * (r.superLikes || []).length;
   }
   const keepY = (fn) => { const y = window.scrollY; fn(); window.scrollTo(0, y); };
 
@@ -597,6 +634,16 @@
         }
         case 'pickcat': { const f = el.closest('form'); const cur = f.category.value === v ? '' : v; f.category.value = cur; f.querySelectorAll('[data-a=pickcat]').forEach((b) => b.classList.toggle('on', b.dataset.v === cur)); haptic(); return; }
         case 'quick': { const i = document.querySelector('[data-form=comment] input'); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); i.focus(); return; }
+        case 'superlike': {
+          const rr = byId(el.dataset.id); if (!rr) return;
+          const L = new Set(rr.superLikes || []), had = L.has(me());
+          if (!had && superUsed() >= SUPER_MAX) return toast(`Tu as déjà utilisé tes ${SUPER_MAX} super likes ⭐ Retire-en un pour le mettre ici.`);
+          haptic(); had ? L.delete(me()) : L.add(me()); rr.superLikes = [...L]; rr.votes.score += had ? -2 : 2; keepY(render);
+          if (!had) { document.querySelector(`.card[data-id="${rr.id}"] .slb, .slb[data-id="${rr.id}"]`)?.classList.add('pop'); const left = SUPER_MAX - superUsed(); toast(left ? `⭐ Super like ! Il t’en reste ${left}` : '⭐ Super like ! C’était ton dernier'); }
+          try { const res = await api('/api/superlike', { method: 'POST', data: { id: rr.id } }); rr.superLikes = res.superLikes; }
+          catch (err) { had ? L.add(me()) : L.delete(me()); rr.superLikes = [...L]; rr.votes.score += had ? 2 : -2; keepY(render); throw err; }
+          return;
+        }
         case 'likecom': {
           const rr = byId(el.dataset.id); const c = rr?.comments?.find((x) => x.id === v); if (!c) return;
           haptic(); const L = new Set(c.likes || []); L.has(me()) ? L.delete(me()) : L.add(me()); c.likes = [...L]; keepY(render);

@@ -138,3 +138,7 @@ scripts/dev-server.mjs   serveur local qui imite Vercel
 - La connexion dure **1 an et se prolonge à chaque visite** : personne n’a à se reconnecter, même après un déploiement (tant que `SESSION_SECRET` ne change pas).
 - iPhone : l’icône de l’écran d’accueil a sa propre mémoire, il faut s’y connecter une fois.
 - **Mot de passe oublié ?** sur l’écran de connexion → l’admin reçoit une notification → Profil → Le groupe → touche le nom → **Envoyer le lien…** (valable 48 h, une seule fois). La personne choisit un nouveau mot de passe et est connectée directement.
+
+## 12. Super likes et actualisation automatique
+- Chacun dispose de **3 super likes** au total (toutes idées confondues). Retirer un super like le rend réutilisable. Un super like compte 2 points dans le tri « les mieux notées ».
+- L'appli se met à jour toute seule (vérification toutes les 5 s quand elle est ouverte) : votes, commentaires, super likes et nouvelles idées apparaissent sans tirer vers le bas. La vérification est légère : le serveur ne renvoie la liste que si quelque chose a changé (compteur `choreo:rev`).

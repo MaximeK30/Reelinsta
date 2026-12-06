@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import * as db from '../lib/db.js';
 import { route, body, HttpError } from '../lib/http.js';
 import { requireUser } from '../lib/auth.js';
-import { getReel } from '../lib/reels.js';
+import { getReel, bump } from '../lib/reels.js';
 
 export default route(['POST'], async (req, res) => {
   const user = await requireUser(req);
@@ -19,7 +19,7 @@ export default route(['POST'], async (req, res) => {
     const c = { id: crypto.randomBytes(6).toString('base64url'), pseudo: user.pseudo, text: t, at: Date.now() };
     list.push(c);
     await db.set(key, list);
-    return res.status(201).json({ comment: c, comments: list });
+    await bump(); return res.status(201).json({ comment: c, comments: list });
   }
   if (action === 'like') { // j'aime / je n'aime plus un commentaire
     const c = list.find((x) => x.id === cid);
@@ -28,7 +28,7 @@ export default route(['POST'], async (req, res) => {
     likes.has(user.pseudo) ? likes.delete(user.pseudo) : likes.add(user.pseudo);
     c.likes = [...likes];
     await db.set(key, list);
-    return res.json({ comments: list });
+    await bump(); return res.json({ comments: list });
   }
   if (action === 'delete') {
     const c = list.find((x) => x.id === cid);
@@ -36,7 +36,7 @@ export default route(['POST'], async (req, res) => {
     if (c.pseudo !== user.pseudo && !user.admin) throw new HttpError(403, 'Tu ne peux supprimer que tes commentaires');
     const next = list.filter((x) => x.id !== cid);
     await db.set(key, next);
-    return res.json({ comments: next });
+    await bump(); return res.json({ comments: next });
   }
   throw new HttpError(400, 'Action inconnue');
 });

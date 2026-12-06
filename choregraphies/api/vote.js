@@ -2,7 +2,7 @@
 import * as db from '../lib/db.js';
 import { route, body, HttpError } from '../lib/http.js';
 import { requireUser } from '../lib/auth.js';
-import { getReel } from '../lib/reels.js';
+import { getReel, bump } from '../lib/reels.js';
 
 export default route(['POST'], async (req, res) => {
   const user = await requireUser(req);
@@ -13,5 +13,6 @@ export default route(['POST'], async (req, res) => {
   const all = await db.hgetall(`votes:${reel.id}`);
   const mine = { dance: 0, music: 0, vibe: 0, ...(all[user.pseudo] || {}), [kind]: Number(value) };
   await db.hset(`votes:${reel.id}`, user.pseudo, mine);
+  await bump();
   res.json({ ok: true, vote: mine });
 });

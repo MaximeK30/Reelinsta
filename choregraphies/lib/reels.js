@@ -2,9 +2,15 @@
 // reel:{id}  -> { id, platform, code, url, author, caption, music, thumbnail, status, proposers:[{pseudo,at,note}], aliases:[], createdAt }
 // votes:{id} -> hash pseudo -> { dance, music, vibe : 1|-1|0 }
 // comments:{id} -> [{ id, pseudo, text, at }]
+// sl:{id}   -> set des pseudos qui ont mis un super like (3 max par personne, toutes idées confondues)
+// rev        -> compteur incrémenté à chaque changement (actualisation automatique des téléphones)
 // reels      -> set des ids ; alias:{id} -> id cible (après une fusion)
 import * as db from './db.js';
 import { normMusic } from './media.js';
+
+export const SUPER_MAX = 3;
+export const getRev = async () => Number(await db.get('rev')) || 0;
+export const bump = () => db.incr('rev').catch(() => {});
 
 export async function resolveId(id) {
   return (await db.get(`alias:${id}`)) || id;
@@ -24,6 +30,7 @@ export async function deleteReel(id) {
   await db.del(`votes:${id}`);
   await db.del(`comments:${id}`);
   await db.del(`thumb:${id}`);
+  await db.del(`sl:${id}`);
   await db.srem('reels', id);
 }
 
@@ -48,12 +55,15 @@ export async function listReels(pseudo) {
   const reels = (await db.mget(ids.map((i) => `reel:${i}`))).filter(Boolean);
   const votes = await Promise.all(reels.map((r) => db.hgetall(`votes:${r.id}`)));
   const comments = await db.mget(reels.map((r) => `comments:${r.id}`));
+  const supers = await Promise.all(reels.map((r) => db.smembers(`sl:${r.id}`)));
   const seen = new Set(pseudo ? await db.smembers(`seen:${pseudo}`) : []);
   const list = reels.map((r, i) => ({
-    ...r, votes: tally(votes[i], pseudo), comments: comments[i] || [],
+    ...r, votes: tally(votes[i], pseudo), comments: comments[i] || [], superLikes: supers[i] || [],
     // « vu » : déjà affiché à cet utilisateur (ou proposé par lui, ou un doublon fusionné qu'il avait vu)
     seen: seen.has(r.id) || (r.aliases || []).some((a) => seen.has(a)) || r.proposers.some((p) => p.pseudo === pseudo),
   }));
+  // Un super like compte comme 2 points dans le classement « les mieux notées »
+  for (const r of list) r.votes.score += 2 * r.superLikes.length;
   // Même musique sur des reels différents : on le signale (sans fusionner).
   const byMusic = {};
   for (const r of list) { const k = normMusic(r.music); if (k) (byMusic[k] ||= []).push(r.id); }
@@ -73,6 +83,7 @@ export async function mergeReels(fromId, intoId) {
   for (const [p, v] of Object.entries(fv)) if (!iv[p]) await db.hset(`votes:${intoId}`, p, v);
   for (const a of into.aliases) await db.set(`alias:${a}`, intoId);
   into.category ||= from.category;
+  for (const p of await db.smembers(`sl:${fromId}`)) await db.sadd(`sl:${intoId}`, p);
   const fc = (await db.get(`comments:${fromId}`)) || [];
   if (fc.length) {
     const ic = (await db.get(`comments:${intoId}`)) || [];

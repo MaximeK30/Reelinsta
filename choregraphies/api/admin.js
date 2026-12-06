@@ -4,7 +4,7 @@ import * as db from '../lib/db.js';
 import { route, body, HttpError } from '../lib/http.js';
 import { normPseudo } from '../lib/auth.js';
 import { requireAdmin } from '../lib/auth.js';
-import { getReel, saveReel, deleteReel, mergeReels } from '../lib/reels.js';
+import { getReel, saveReel, deleteReel, mergeReels, bump } from '../lib/reels.js';
 
 export default route(['POST'], async (req, res) => {
   await requireAdmin(req);
@@ -16,7 +16,7 @@ export default route(['POST'], async (req, res) => {
     await db.set(`reset:${code}`, { pseudo: p, exp: Date.now() + 48 * 3600 * 1000 });
     const host = req.headers['x-forwarded-host'] || req.headers.host;
     const proto = req.headers['x-forwarded-proto'] || 'https';
-    return res.json({ url: `${proto}://${host}/?reset=${code}`, pseudo: p });
+    await bump(); return res.json({ url: `${proto}://${host}/?reset=${code}`, pseudo: p });
   }
   const reel = await getReel(id);
   if (!reel) throw new HttpError(404, 'Reel introuvable');
@@ -25,15 +25,15 @@ export default route(['POST'], async (req, res) => {
     if (!['pending', 'validated', 'rejected'].includes(status)) throw new HttpError(400, 'Statut invalide');
     reel.status = status; reel.statusAt = Date.now();
     await saveReel(reel);
-    return res.json({ reel });
+    await bump(); return res.json({ reel });
   }
-  if (action === 'delete') { await deleteReel(reel.id); return res.json({ ok: true }); }
+  if (action === 'delete') { await deleteReel(reel.id); await bump(); return res.json({ ok: true }); }
   if (action === 'merge') {
     const target = await getReel(into);
     if (!target) throw new HttpError(404, 'Reel cible introuvable');
     const merged = await mergeReels(reel.id, target.id);
     if (!merged) throw new HttpError(400, 'Fusion impossible');
-    return res.json({ reel: merged });
+    await bump(); return res.json({ reel: merged });
   }
   throw new HttpError(400, 'Action inconnue');
 });

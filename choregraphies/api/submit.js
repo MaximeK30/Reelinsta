@@ -5,7 +5,7 @@ import { requireUser } from '../lib/auth.js';
 import { parseLink, resolveShortLink, enrich, flattenInput } from '../lib/media.js';
 import * as db from '../lib/db.js';
 import { notifyAll } from '../lib/push.js';
-import { getReel, saveReel } from '../lib/reels.js';
+import { getReel, saveReel, bump } from '../lib/reels.js';
 import { normCategory } from '../lib/categories.js';
 
 export default route(['POST'], async (req, res) => {
@@ -37,7 +37,7 @@ export default route(['POST'], async (req, res) => {
     if (category && !existing.category) existing.category = category;
     await saveReel(existing);
     const others = existing.proposers.filter((p) => p.pseudo !== user.pseudo).map((p) => '@' + p.pseudo);
-    return res.json({
+    await bump(); return res.json({
       status: already ? 'already' : 'duplicate',
       message: already ? 'Tu avais déjà proposé ce reel 😉' : `Doublon : déjà proposé par ${others.join(', ')}. Tu es ajouté·e comme co-proposeur.`,
       reel: existing,
@@ -55,7 +55,7 @@ export default route(['POST'], async (req, res) => {
       if (category && !known.category) known.category = category;
       await saveReel(known);
       const others = known.proposers.filter((p) => p.pseudo !== user.pseudo).map((p) => '@' + p.pseudo);
-      return res.json({ status: 'duplicate', message: others.length ? `Doublon : déjà proposé par ${others.join(', ')}. Tu es ajouté·e comme co-proposeur.` : 'Tu avais déjà proposé ce reel 😉', reel: known });
+      await bump(); return res.json({ status: 'duplicate', message: others.length ? `Doublon : déjà proposé par ${others.join(', ')}. Tu es ajouté·e comme co-proposeur.` : 'Tu avais déjà proposé ce reel 😉', reel: known });
     }
     link = info.canonical;
   }
@@ -65,6 +65,7 @@ export default route(['POST'], async (req, res) => {
     status: 'pending', proposers: [{ pseudo: user.pseudo, at: Date.now(), note }], aliases: [], createdAt: Date.now(),
   };
   await saveReel(reel);
+  await bump();
   // 🔔 Prévient tout le groupe (sauf l'auteur) qu'une nouvelle vidéo est arrivée
   const CAT = { couple: '💞 Couple', filles: '💃 Filles', garcons: '🕺 Garçons', groupe: '👯 Groupe' };
   const what = reel.music || (reel.author ? `une vidéo de ${reel.author}` : `une vidéo ${({ instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube' })[reel.platform] || ''}`.trim());

@@ -1,12 +1,17 @@
 // GET /api/reels : liste   PATCH /api/reels { id, music?, caption?, category? }
 import { route, body, HttpError } from '../lib/http.js';
 import { requireUser } from '../lib/auth.js';
-import { listReels, getReel, saveReel } from '../lib/reels.js';
+import { listReels, getReel, saveReel, getRev, bump } from '../lib/reels.js';
 import { normCategory } from '../lib/categories.js';
 
 export default route(['GET', 'PATCH'], async (req, res) => {
   const user = await requireUser(req);
-  if (req.method === 'GET') return res.json({ reels: await listReels(user.pseudo) });
+  if (req.method === 'GET') {
+    // ?since=N : si rien n'a changé depuis, on répond sans la liste (actualisation automatique légère)
+    const rev = await getRev();
+    if (req.query?.since !== undefined && Number(req.query.since) === rev) return res.json({ rev, same: true });
+    return res.json({ rev, reels: await listReels(user.pseudo) });
+  }
   const b = body(req);
   const reel = await getReel(b.id);
   if (!reel) throw new HttpError(404, 'Reel introuvable');
@@ -17,5 +22,6 @@ export default route(['GET', 'PATCH'], async (req, res) => {
   }
   if (b.caption !== undefined) reel.caption = String(b.caption).trim().slice(0, 200) || null;
   await saveReel(reel);
+  await bump();
   res.json({ reel });
 });
