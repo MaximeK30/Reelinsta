@@ -131,7 +131,7 @@
 
   /* ——— Cloche : dernières idées + état des notifications ——— */
   const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8.5 3 8.5H3S6 15 6 8Z"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg>';
-  const bellItems = () => [...S.reels].filter((r) => visible(r) && r.createdAt > (S.user.bellClearedAt || 0) && !(S.user.bellHidden || []).includes(r.id)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 15);
+  const bellItems = () => [...S.reels].filter((r) => visible(r) && !r.proposers.some((x) => x.pseudo === me()) && r.createdAt > (S.user.bellClearedAt || 0) && !(S.user.bellHidden || []).includes(r.id)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 15);
   function bell() {
     const n = bellItems().filter((r) => S.newIds.has(r.id)).length;
     return `<button class="bell" data-a="bell" aria-label="Notifications${n ? ` (${n} nouvelles)` : ''}">${BELL}${n ? `<span class="bd">${n > 9 ? '9+' : n}</span>` : !S.push.on && S.push.supported && S.push.configured ? '<span class="bd dot"></span>' : ''}</button>`;
@@ -274,7 +274,7 @@
         <button class="vl" data-a="expand" data-v="${key}" aria-expanded="${open}"><span class="e">${e}</span>${l}${I.chev}</button>
         <button class="vb yes ${v === 1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === 1 ? 0 : 1}" aria-label="J’aime ${l}">${I.up}<b>${y.length}</b></button>
         <button class="vb no ${v === -1 ? 'on' : ''}" data-a="vote" data-id="${r.id}" data-k="${k}" data-v="${v === -1 ? 0 : -1}" aria-label="Pas fan ${l}">${I.down}<b>${n.length}</b></button>
-        ${open ? `<div class="vdet">${y.length ? `<div class="vl2 y"><span>👍</span><p>${esc(listFr(y))}</p></div>` : ''}${n.length ? `<div class="vl2 n"><span>👎</span><p>${esc(listFr(n))}</p></div>` : ''}${waiting.length ? `<div class="vl2 w"><span>⏳</span><p>${esc(listFr(waiting))}</p></div>` : ''}</div>` : ''}
+        ${open ? `<div class="vdet">${[['y', 'J’aime', y], ['n', 'Pas fan', n], ['w', 'Pas encore voté', waiting]].filter(([, , L]) => L.length).map(([c, t, L]) => `<div class="vg ${c}"><div class="vgt">${t}<b>${L.length}</b></div><div class="vgl">${L.map((p) => `<span class="vp">${av(p, 'xs')}${esc(p)}</span>`).join('')}</div></div>`).join('') || '<div class="vg w"><div class="vgt">Personne n’a encore voté</div></div>'}</div>` : ''}
       </div>`;
     }).join('');
   }

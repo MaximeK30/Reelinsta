@@ -356,10 +356,6 @@ code{font:13px ui-monospace,Menlo,monospace;color:var(--blush)}
 .vrow.open .vl svg{transform:rotate(180deg)}
 .vrow.open .vl{color:var(--text)}
 .vdet{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 6px;animation:in .25s var(--ease) both}
-.vdet span{height:26px;padding:0 10px;border-radius:13px;display:inline-flex;align-items:center;font-size:12.5px}
-.vdet .y{background:rgba(226,117,144,.14);color:var(--blush)}
-.vdet .n{background:var(--card3);color:var(--soft)}
-.vdet .w{background:transparent;border:1px dashed var(--line2);color:var(--faint)}
 .page>.lp.big{margin-top:6px}
 .top .mono{width:52px;height:52px;margin:-4px -4px -4px -6px}
 
@@ -439,13 +435,16 @@ code{font:13px ui-monospace,Menlo,monospace;color:var(--blush)}
 .bdel:active{background:var(--card3);color:var(--text)}
 
 /* ——— Détail Musique / Choré / Vibe : bloc aligné sous le libellé ——— */
-.vrow .vdet{grid-column:1/-1;display:grid;gap:6px;margin:2px 0 6px;padding:10px 12px;border-radius:12px;background:var(--card2);animation:in .2s var(--ease) both}
-.vl2{display:grid;grid-template-columns:22px 1fr;align-items:start;gap:6px;font-size:13.5px;line-height:1.35}
-.vl2 span{font-size:14px;line-height:1.35;text-align:center}
-.vl2 p{margin:0;min-width:0;word-wrap:break-word}
-.vl2.y p{color:var(--blush)}
-.vl2.n p{color:var(--soft)}
-.vl2.w p{color:var(--faint)}
+.vrow .vdet{grid-column:1/-1;display:grid;gap:12px;margin:2px 0 8px;padding:12px;border-radius:14px;background:var(--card2);animation:in .2s var(--ease) both}
+.vg{display:grid;gap:7px;min-width:0}
+.vgt{display:flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.vgt b{font-weight:500;font-size:11px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;background:var(--card3);color:var(--soft);letter-spacing:0}
+.vg.y .vgt{color:var(--blush)} .vg.y .vgt b{background:rgba(226,117,144,.16);color:var(--blush)}
+.vgl{display:flex;flex-wrap:wrap;gap:6px}
+.vp{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 3px;border-radius:14px;background:var(--card3);font-size:13px;color:var(--text);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vg.w .vp{background:transparent;border:1px solid var(--line);color:var(--faint)}
+.vg.w .vp .av{opacity:.55}
+.av.xs{width:22px;height:22px;font-size:11px;flex:none}
 
 /* ——— Commentaires (carte + page) avec ❤︎ ——— */
 .ccoms{margin-top:12px;padding-top:4px;border-top:1px solid var(--line)}
